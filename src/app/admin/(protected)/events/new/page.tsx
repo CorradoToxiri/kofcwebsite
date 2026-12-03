@@ -4,10 +4,17 @@ import EventForm from '../_components/EventForm'
 
 export const metadata = { title: 'Add Event · Admin' }
 
-async function getDuplicateSource(id: string): Promise<Event | null> {
+async function getDuplicateSource(id: string): Promise<{ event: Event; hasSignup: boolean } | null> {
   const supabase = await createSupabaseServerClient()
   const { data } = await supabase.from('events').select('*').eq('id', id).single()
-  return data
+  if (!data) return null
+  const event = data as Event
+  let hasSignup = false
+  if (event.signup_mode === 'internal') {
+    const { data: signup } = await supabase.from('signups').select('id').eq('event_id', id).maybeSingle()
+    hasSignup = Boolean(signup)
+  }
+  return { event, hasSignup }
 }
 
 export default async function NewEventPage({
@@ -16,7 +23,7 @@ export default async function NewEventPage({
   searchParams: Promise<{ duplicateFrom?: string }>
 }) {
   const { duplicateFrom } = await searchParams
-  const duplicateOf = duplicateFrom ? await getDuplicateSource(duplicateFrom) : null
+  const duplicate = duplicateFrom ? await getDuplicateSource(duplicateFrom) : null
 
   return (
     <div className="evp">
@@ -27,7 +34,11 @@ export default async function NewEventPage({
         </div>
       </div>
 
-      <EventForm mode="create" duplicateOf={duplicateOf ?? undefined} />
+      <EventForm
+        mode="create"
+        duplicateOf={duplicate?.event}
+        duplicateHasSignup={duplicate?.hasSignup ?? false}
+      />
 
       <style>{`
         .evp-eyebrow { font-family: var(--font-sans); font-size: 12px; font-weight: 700;

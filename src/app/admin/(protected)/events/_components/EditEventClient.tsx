@@ -4,18 +4,29 @@ import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createSupabaseBrowserClient } from '@/lib/supabase/client'
 import type { Event } from '@/lib/supabase/types'
+import { deleteEventConfirmText, type SignupSummary } from '@/lib/signups/summary'
 import EventForm from './EventForm'
 
-export default function EditEventClient({ event }: { event: Event }) {
+export default function EditEventClient({
+  event,
+  signupSummary,
+}: {
+  event: Event
+  signupSummary: SignupSummary | null
+}) {
   const router = useRouter()
   const supabase = useMemo(() => createSupabaseBrowserClient(), [])
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
 
   async function handleDelete() {
-    if (!window.confirm(`Delete '${event.title}'? This can't be undone.`)) return
     setDeleting(true)
     setDeleteError(null)
+    const message = await deleteEventConfirmText(supabase, event.id, event.title)
+    if (!window.confirm(message)) {
+      setDeleting(false)
+      return
+    }
     const { error } = await supabase.from('events').delete().eq('id', event.id)
     if (error) {
       setDeleting(false)
@@ -27,7 +38,7 @@ export default function EditEventClient({ event }: { event: Event }) {
 
   return (
     <div>
-      <EventForm mode="edit" event={event} />
+      <EventForm mode="edit" event={event} signupSummary={signupSummary} />
 
       <div className="evf-danger">
         {deleteError && <div className="evf-danger-error" role="alert">{deleteError}</div>}

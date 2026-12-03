@@ -3,14 +3,53 @@
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createSupabaseBrowserClient } from '@/lib/supabase/client'
-import type { Event, EventType } from '@/lib/supabase/types'
+import type { Event, EventType, SignupMode } from '@/lib/supabase/types'
 import { EVENT_TYPE_OPTIONS } from '@/lib/utils/eventTypes'
 import { localDateTimeToISO, isoToLocalDateTimeInput, TZ } from '@/lib/utils/dates'
 import { slugify, withRandomSuffix } from '@/lib/utils/slug'
+import { copySignup } from '@/lib/signups/copySignup'
+import { formatSignupSummary, type SignupSummary } from '@/lib/signups/summary'
+import { volunteersLabel } from '@/lib/signups/counts'
 
 type Props =
-  | { mode: 'create'; duplicateOf?: Event }
-  | { mode: 'edit'; event: Event }
+  // duplicateHasSignup: the duplicate source has an active built-in sign-up
+  | { mode: 'create'; duplicateOf?: Event; duplicateHasSignup?: boolean }
+  | { mode: 'edit'; event: Event; signupSummary: SignupSummary | null }
+
+type ReschedulePrompt = {
+  days: number
+  lines: string[] // "Room Setup: Jul 16 → Jul 23"
+  goToSignup: boolean
+}
+
+// "07:30" -> "7:30 AM"
+function formatClock(hhmm: string): string {
+  const [h, m] = hhmm.split(':').map(Number)
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
+}
+
+// Whole calendar days between two "YYYY-MM-DD" dates.
+function dayDiff(fromDate: string, toDate: string): number {
+  const toUTC = (d: string) => {
+    const [y, m, day] = d.split('-').map(Number)
+    return Date.UTC(y, m - 1, day)
+  }
+  return Math.round((toUTC(toDate) - toUTC(fromDate)) / 86400000)
+}
+
+// "YYYY-MM-DD" (+ days) -> "Jul 23". Pure calendar arithmetic, no timezone.
+function shortCalendarDate(date: string, addDays = 0): string {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d + addDays)).toLocaleDateString('en-US', {
+    month: 'short', day: 'numeric', timeZone: 'UTC',
+  })
+}
+
+const SIGNUP_MODE_OPTIONS: { value: SignupMode; label: string }[] = [
+  { value: 'none', label: 'None' },
+  { value: 'external', label: 'External link' },
+  { value: 'internal', label: 'Built-in sign-up' },
+]
 
 type FormState = {
   title: string
@@ -21,6 +60,7 @@ type FormState = {
   locationAddress: string
   locationMapUrl: string
   description: string
+  signupMode: SignupMode
   signupUrl: string
   signupDeadline: string
   isPublished: boolean
@@ -30,7 +70,7 @@ function emptyState(): FormState {
   return {
     title: '', eventType: '', startsAt: '', endsAt: '',
     locationName: '', locationAddress: '', locationMapUrl: '',
-    description: '', signupUrl: '', signupDeadline: '',
+    description: '', signupMode: 'none', signupUrl: '', signupDeadline: '',
     isPublished: true,
   }
 }
@@ -45,6 +85,7 @@ function stateFromEvent(ev: Event): FormState {
     locationAddress: ev.location_address ?? '',
     locationMapUrl: ev.location_map_url ?? '',
     description: ev.description ?? '',
+    signupMode: ev.signup_mode,
     signupUrl: ev.signup_url ?? '',
     signupDeadline: ev.signup_deadline ? isoToLocalDateTimeInput(ev.signup_deadline) : '',
     isPublished: ev.is_published,
@@ -53,11 +94,14 @@ function stateFromEvent(ev: Event): FormState {
 
 // Duplicate carries everything over except the occurrence-specific fields
 // (dates and signup info), which the admin must set fresh for the new event.
+// External sign-up links are never carried over; a built-in sign-up is only
+// copied when the admin ticks "Also copy sign-up".
 function stateFromDuplicate(ev: Event): FormState {
   return {
     ...stateFromEvent(ev),
     startsAt: '',
     endsAt: '',
+    signupMode: 'none',
     signupUrl: '',
     signupDeadline: '',
   }
@@ -74,6 +118,16 @@ export default function EventForm(props: Props) {
   const [errors, setErrors] = useState<string[]>([])
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [copyDuplicateSignup, setCopyDuplicateSignup] = useState(false)
+  const [reschedule, setReschedule] = useState<ReschedulePrompt | null>(null)
+
+  const signupSummary = props.mode === 'edit' ? props.signupSummary : null
+  const savedMode = props.mode === 'edit' ? props.event.signup_mode : null
+  const placesCount = signupSummary?.placesCount ?? 0
+  const duplicateSource =
+    props.mode === 'create' && props.duplicateOf && props.duplicateHasSignup ? props.duplicateOf : null
+  const copyingSignup = Boolean(duplicateSource && copyDuplicateSignup)
+  const effectiveMode: SignupMode = copyingSignup ? 'internal' : form.signupMode
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((f) => ({ ...f, [key]: value }))
@@ -84,16 +138,70 @@ export default function EventForm(props: Props) {
     if (!form.title.trim()) errs.push('Title is required.')
     if (!form.eventType) errs.push('Choose an event type.')
     if (!form.startsAt) errs.push('Start date & time is required.')
+    if (effectiveMode === 'external' && !form.signupUrl.trim()) {
+      errs.push('Enter the sign-up URL, or choose a different sign-up option.')
+    }
+    if (savedMode === 'internal' && effectiveMode !== 'internal' && placesCount > 0) {
+      errs.push(
+        `This event's built-in sign-up has ${volunteersLabel(placesCount)} signed up. ` +
+        'Remove them before switching to a different sign-up option.'
+      )
+    }
     return errs
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  // Make sure the event has a sign-up record (creates it the first time
+  // Built-in is chosen; a dormant one from earlier is simply reused).
+  async function ensureSignupRow(eventId: string): Promise<boolean> {
+    const { error } = await supabase
+      .from('signups')
+      .upsert({ event_id: eventId }, { onConflict: 'event_id', ignoreDuplicates: true })
+    return !error
+  }
+
+  // When the event's LOCAL DATE changes and its built-in sign-up has dated
+  // spots, ask whether to move the spots too. Time-only changes don't ask.
+  function buildReschedulePrompt(goToSignup: boolean): ReschedulePrompt | null {
+    if (props.mode !== 'edit' || effectiveMode !== 'internal' || !signupSummary) return null
+    const dated = signupSummary.spots.filter((s) => s.starts_at)
+    if (dated.length === 0) return null
+    const oldDate = isoToLocalDateTimeInput(props.event.starts_at).split('T')[0]
+    const newDate = form.startsAt.split('T')[0]
+    const days = dayDiff(oldDate, newDate)
+    if (days === 0) return null
+    const lines = dated.map((s) => {
+      const [date, time] = isoToLocalDateTimeInput(s.starts_at!).split('T')
+      const label = s.name?.trim() || `Spot at ${formatClock(time)}`
+      return `${label}: ${shortCalendarDate(date)} → ${shortCalendarDate(date, days)}`
+    })
+    return { days, lines, goToSignup }
+  }
+
+  // `goToSignup`: after saving, open the sign-up setup screen.
+  async function handleSubmit(e: { preventDefault(): void }, goToSignup = false) {
     e.preventDefault()
     const errs = validate()
     setErrors(errs)
     setSaveError(null)
     if (errs.length > 0) return
 
+    const prompt = buildReschedulePrompt(goToSignup)
+    if (prompt) {
+      setReschedule(prompt)
+      return
+    }
+    await save(goToSignup, 0)
+  }
+
+  function answerReschedule(move: boolean) {
+    if (!reschedule) return
+    const { days, goToSignup } = reschedule
+    setReschedule(null)
+    void save(goToSignup, move ? days : 0)
+  }
+
+  // `shiftDays`: move the sign-up's dated spots by this many days after saving.
+  async function save(goToSignup: boolean, shiftDays: number) {
     setSaving(true)
 
     const payload = {
@@ -105,19 +213,48 @@ export default function EventForm(props: Props) {
       location_address: form.locationAddress.trim() || null,
       location_map_url: form.locationMapUrl.trim() || null,
       description: form.description.trim() || null,
-      signup_url: form.signupUrl.trim() || null,
+      // When a sign-up is being copied, the event is saved as 'none' first and
+      // copy_signup switches it to 'internal' in the same transaction as the copy.
+      signup_mode: copyingSignup ? 'none' : effectiveMode,
+      signup_url: effectiveMode === 'external' ? form.signupUrl.trim() : null,
       signup_deadline: form.signupDeadline ? localDateTimeToISO(form.signupDeadline) : null,
       is_published: form.isPublished,
     }
 
     if (props.mode === 'edit') {
-      const { error } = await supabase.from('events').update(payload).eq('id', props.event.id)
-      setSaving(false)
-      if (error) {
-        setSaveError("Couldn't save changes. Please try again.")
+      const eventId = props.event.id
+      // Create the sign-up record before switching the mode, so an event is
+      // never left in Built-in mode without one.
+      if (effectiveMode === 'internal' && !(await ensureSignupRow(eventId))) {
+        setSaving(false)
+        setSaveError("Couldn't set up the sign-up. Please try again.")
         return
       }
-      router.push('/admin/events?success=updated')
+      const { error } = await supabase.from('events').update(payload).eq('id', eventId)
+      if (error) {
+        setSaving(false)
+        setSaveError(
+          error.hint === 'signup_has_registrations'
+            ? error.message
+            : "Couldn't save changes. Please try again."
+        )
+        return
+      }
+      if (shiftDays !== 0) {
+        const { error: shiftError } = await supabase.rpc('shift_signup_spots', {
+          p_event_id: eventId,
+          p_days: shiftDays,
+        })
+        if (shiftError) {
+          // The event saved; the spots didn't move. Say so on the edit page.
+          setSaving(false)
+          router.push(`/admin/events/${eventId}/edit?warning=spot_shift_failed`)
+          router.refresh()
+          return
+        }
+      }
+      setSaving(false)
+      router.push(goToSignup ? `/admin/events/${eventId}/signup` : '/admin/events?success=updated')
       return
     }
 
@@ -125,10 +262,12 @@ export default function EventForm(props: Props) {
     const baseSlug = slugify(form.title)
     let slug = baseSlug
     let failed = false
+    let newId: string | null = null
     for (let attempt = 0; attempt < 5; attempt++) {
-      const { error } = await supabase.from('events').insert({ ...payload, slug })
+      const { data, error } = await supabase.from('events').insert({ ...payload, slug }).select('id').single()
       if (!error) {
         failed = false
+        newId = data.id
         break
       }
       failed = true
@@ -138,11 +277,36 @@ export default function EventForm(props: Props) {
       }
       break
     }
-    setSaving(false)
-    if (failed) {
+    if (failed || !newId) {
+      setSaving(false)
       setSaveError("Couldn't save this event. Please try again.")
       return
     }
+
+    if (copyingSignup && duplicateSource) {
+      const result = await copySignup(supabase, duplicateSource.id, newId)
+      setSaving(false)
+      if (!result.ok) {
+        // The event itself was created (with no sign-up); say so plainly.
+        router.push(`/admin/events/${newId}/edit?warning=signup_copy_failed`)
+        return
+      }
+      router.push(goToSignup ? `/admin/events/${newId}/signup` : '/admin/events?success=created')
+      return
+    }
+
+    if (effectiveMode === 'internal') {
+      const ok = await ensureSignupRow(newId)
+      setSaving(false)
+      if (!ok) {
+        router.push(`/admin/events/${newId}/edit?warning=signup_create_failed`)
+        return
+      }
+      router.push(goToSignup ? `/admin/events/${newId}/signup` : '/admin/events?success=created')
+      return
+    }
+
+    setSaving(false)
     router.push('/admin/events?success=created')
   }
 
@@ -256,30 +420,90 @@ export default function EventForm(props: Props) {
         />
       </div>
 
-      <div className="evf-row">
-        <div className="evf-field">
-          <label className="evf-label" htmlFor="signupUrl">Signup URL</label>
-          <input
-            id="signupUrl" type="url" placeholder="https://signup.com/…"
-            className="evf-input" value={form.signupUrl}
-            onChange={(e) => set('signupUrl', e.target.value)}
-          />
-        </div>
-        <div className="evf-field">
-          <label className="evf-label" htmlFor="signupDeadline">
-            Signup deadline <span className="evf-hint">(optional)</span>
-          </label>
-          <div className="evf-clearable">
+      <fieldset className="evf-signup">
+        <legend className="evf-label">Sign-up</legend>
+
+        {duplicateSource && (
+          <label className="evf-check">
             <input
-              id="signupDeadline" type="datetime-local" className="evf-input"
-              value={form.signupDeadline} onChange={(e) => set('signupDeadline', e.target.value)}
+              type="checkbox" checked={copyDuplicateSignup}
+              onChange={(e) => setCopyDuplicateSignup(e.target.checked)}
             />
-            {form.signupDeadline && (
-              <button type="button" className="evf-clear" onClick={() => set('signupDeadline', '')}>Clear</button>
-            )}
-          </div>
+            Also copy sign-up{' '}
+            <span className="evf-hint">
+              (instructions, spots and coordinators — not the volunteers; spot dates move with the new event date)
+            </span>
+          </label>
+        )}
+
+        <div className="evf-radios" role="radiogroup" aria-label="Sign-up">
+          {SIGNUP_MODE_OPTIONS.map((o) => (
+            <label key={o.value} className="evf-radio">
+              <input
+                type="radio" name="signupMode" value={o.value}
+                checked={effectiveMode === o.value}
+                disabled={copyingSignup}
+                onChange={() => set('signupMode', o.value)}
+              />
+              {o.label}
+            </label>
+          ))}
         </div>
-      </div>
+
+        {effectiveMode === 'external' && (
+          <div className="evf-field">
+            <label className="evf-label" htmlFor="signupUrl">Sign-up URL <span className="evf-req">*</span></label>
+            <input
+              id="signupUrl" type="url" placeholder="https://signup.com/…"
+              className="evf-input" value={form.signupUrl}
+              onChange={(e) => set('signupUrl', e.target.value)}
+            />
+          </div>
+        )}
+
+        {effectiveMode === 'internal' && (
+          <div className="evf-signup-box">
+            <span className="evf-signup-summary">
+              {copyingSignup
+                ? 'The sign-up will be copied from the original event.'
+                : signupSummary
+                  ? formatSignupSummary(signupSummary)
+                  : 'Not set up yet'}
+            </span>
+            <button
+              type="button" className="btn btn-secondary" disabled={saving}
+              onClick={(e) => handleSubmit(e, true)}
+            >
+              Set up sign-up →
+            </button>
+            <span className="evf-hint">Saves this event, then opens the sign-up screen.</span>
+          </div>
+        )}
+
+        {savedMode === 'internal' && effectiveMode !== 'internal' && placesCount > 0 && (
+          <div className="evf-alert evf-alert-error" role="alert">
+            This event&apos;s built-in sign-up has {volunteersLabel(placesCount)} signed up. Remove
+            them before switching to a different sign-up option.
+          </div>
+        )}
+
+        {effectiveMode !== 'none' && (
+          <div className="evf-field evf-deadline">
+            <label className="evf-label" htmlFor="signupDeadline">
+              Sign-up deadline <span className="evf-hint">(optional)</span>
+            </label>
+            <div className="evf-clearable">
+              <input
+                id="signupDeadline" type="datetime-local" className="evf-input"
+                value={form.signupDeadline} onChange={(e) => set('signupDeadline', e.target.value)}
+              />
+              {form.signupDeadline && (
+                <button type="button" className="evf-clear" onClick={() => set('signupDeadline', '')}>Clear</button>
+              )}
+            </div>
+          </div>
+        )}
+      </fieldset>
 
       <div className="evf-actions">
         <button type="submit" className="btn btn-primary" disabled={saving}>
@@ -289,6 +513,32 @@ export default function EventForm(props: Props) {
           Cancel
         </button>
       </div>
+
+      {reschedule && (
+        <div className="evf-modal-backdrop">
+          <div className="evf-modal" role="dialog" aria-modal="true" aria-labelledby="evf-resched-title">
+            <h2 id="evf-resched-title" className="evf-modal-title">Move the sign-up spots to match?</h2>
+            <p className="evf-modal-text">
+              The event moves {Math.abs(reschedule.days)} day{Math.abs(reschedule.days) === 1 ? '' : 's'}{' '}
+              {reschedule.days > 0 ? 'later' : 'earlier'}. Moving keeps each spot&apos;s time of day:
+            </p>
+            <ul className="evf-modal-list">
+              {reschedule.lines.map((l) => <li key={l}>{l}</li>)}
+            </ul>
+            {placesCount > 0 && (
+              <p className="evf-modal-note">Volunteers already signed up won&apos;t be notified automatically.</p>
+            )}
+            <div className="evf-modal-actions">
+              <button type="button" className="btn btn-primary" onClick={() => answerReschedule(true)} autoFocus>
+                Yes
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => answerReschedule(false)}>
+                No
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <EventFormStyles />
     </form>
@@ -342,6 +592,30 @@ function EventFormStyles() {
       .evf-alert ul { margin: 6px 0 0; padding-left: 20px; }
 
       .evf-actions { display: flex; gap: 12px; margin-top: 8px; }
+
+      /* Sign-up */
+      .evf-signup { border: 1px solid var(--color-border); border-radius: 8px; padding: 16px 18px 4px;
+        margin: 0 0 20px; display: flex; flex-direction: column; gap: 14px; }
+      .evf-signup legend { padding: 0 6px; }
+      .evf-radios { display: flex; gap: 22px; flex-wrap: wrap; }
+      .evf-radio, .evf-check { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px;
+        color: var(--color-ink); cursor: pointer; }
+      .evf-check { align-items: baseline; flex-wrap: wrap; }
+      .evf-signup-box { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+      .evf-signup-summary { font-size: 14px; font-weight: 600; color: var(--color-navy); }
+      .evf-deadline { max-width: 340px; }
+
+      /* Reschedule dialog */
+      .evf-modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .45);
+        display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 100; }
+      .evf-modal { background: #fff; border-radius: 12px; padding: 26px 28px; max-width: 480px; width: 100%;
+        box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+      .evf-modal-title { font-size: 20px; margin: 0 0 10px; color: var(--color-navy); }
+      .evf-modal-text { font-size: 14.5px; margin: 0 0 10px; color: var(--color-ink); line-height: 1.5; }
+      .evf-modal-list { margin: 0 0 14px; padding-left: 20px; font-size: 14.5px; line-height: 1.6; }
+      .evf-modal-note { font-size: 14px; margin: 0 0 14px; background: #FFF6E0; border: 1px solid #F0D58C;
+        color: #7A5A00; border-radius: 8px; padding: 10px 12px; }
+      .evf-modal-actions { display: flex; gap: 12px; }
 
       @media (max-width: 640px) {
         .evf { padding: 24px 20px; }

@@ -37,9 +37,72 @@ export type Event = {
   hero_image_url: string | null
   signup_url: string | null
   signup_deadline: string | null
+  signup_mode: SignupMode
   is_published: boolean
   created_at: string
   updated_at: string
+}
+
+// ── Volunteer sign-up (docs/SPEC-volunteer-signup.md, migration 031) ───────
+
+export type SignupMode = 'none' | 'external' | 'internal'
+
+export type Signup = {
+  id: string
+  event_id: string
+  instructions: string | null      // volunteer instructions (not the event description)
+  capacity: number | null          // overall limit when there are no spots; null = no limit
+  reminder_sent_at: string | null
+  report_sent_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type SignupSpot = {
+  id: string
+  signup_id: string
+  name: string | null
+  starts_at: string | null
+  ends_at: string | null
+  capacity: number | null          // null = no limit
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
+export type Volunteer = {
+  id: string
+  full_name: string
+  email: string | null
+  phone: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type SignupRegistration = {
+  id: string
+  signup_id: string
+  spot_id: string | null
+  volunteer_id: string
+  places: number                   // 1–4
+  other_names: string | null
+  note: string | null              // private note/question for organizers; never public
+  edit_token_hash: string | null
+  source: 'public' | 'admin'
+  created_at: string
+  updated_at: string
+}
+
+export type Coordinator = {
+  id: string
+  full_name: string
+  email: string
+  created_at: string
+}
+
+export type SignupCoordinator = {
+  signup_id: string
+  coordinator_id: string
 }
 
 export type NewsPost = {

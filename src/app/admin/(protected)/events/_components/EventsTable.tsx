@@ -7,6 +7,7 @@ import { createSupabaseBrowserClient } from '@/lib/supabase/client'
 import type { Event } from '@/lib/supabase/types'
 import { EVENT_TYPE_LABEL } from '@/lib/utils/eventTypes'
 import { TZ } from '@/lib/utils/dates'
+import { deleteEventConfirmText } from '@/lib/signups/summary'
 
 type SortKey = 'starts_at' | 'title'
 type SortDir = 'asc' | 'desc'
@@ -56,9 +57,13 @@ export default function EventsTable({ events }: { events: Event[] }) {
   }
 
   async function handleDelete(ev: Event) {
-    if (!window.confirm(`Delete '${ev.title}'? This can't be undone.`)) return
     setDeletingId(ev.id)
     setDeleteError(null)
+    const message = await deleteEventConfirmText(supabase, ev.id, ev.title)
+    if (!window.confirm(message)) {
+      setDeletingId(null)
+      return
+    }
     const { error } = await supabase.from('events').delete().eq('id', ev.id)
     setDeletingId(null)
     if (error) {
@@ -137,13 +142,21 @@ export default function EventsTable({ events }: { events: Event[] }) {
                       📍
                     </a>
                   )}
-                  {ev.signup_url && (
+                  {ev.signup_mode === 'external' && ev.signup_url && (
                     <a
                       href={ev.signup_url} target="_blank" rel="noopener noreferrer"
-                      className="evt-icon-link" title="Open signup page" aria-label="Open signup page"
+                      className="evt-icon-link" title="External sign-up link" aria-label="Open external sign-up page"
                     >
                       📝
                     </a>
+                  )}
+                  {ev.signup_mode === 'internal' && (
+                    <Link
+                      href={`/admin/events/${ev.id}/signup`}
+                      className="evt-signup-tag" title="Built-in sign-up — open setup"
+                    >
+                      Sign-up
+                    </Link>
                   )}
                 </div>
               </td>
@@ -225,6 +238,12 @@ function EventsTableStyles() {
         font-size: 15px; line-height: 1; text-decoration: none; opacity: .8;
       }
       .evt-icon-link:hover { opacity: 1; }
+      .evt-signup-tag {
+        font-size: 11px; font-weight: 700; letter-spacing: .03em; color: var(--color-navy);
+        border: 1px solid var(--color-border-strong); border-radius: 999px; padding: 2px 8px;
+        text-decoration: none; opacity: .8;
+      }
+      .evt-signup-tag:hover { opacity: 1; border-color: var(--color-navy); }
       .evt-actions-inner { display: flex; align-items: center; gap: 14px; white-space: nowrap; }
       .evt-action-link {
         font-size: 13.5px; font-weight: 600; color: var(--color-navy); background: none;

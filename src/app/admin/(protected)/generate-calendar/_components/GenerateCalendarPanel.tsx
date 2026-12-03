@@ -7,6 +7,7 @@ import { rollInstantToColumbianYear, buildDestinationSlug } from '@/lib/utils/co
 import { localDateTimeToISO, isoToLocalDateTimeInput, TZ } from '@/lib/utils/dates'
 import { EVENT_TYPE_LABEL } from '@/lib/utils/eventTypes'
 import { withRandomSuffix } from '@/lib/utils/slug'
+import { copySignup } from '@/lib/signups/copySignup'
 import type { Event, EventType } from '@/lib/supabase/types'
 
 type Props = {
@@ -26,6 +27,7 @@ type GeneratedRow = {
   locationMapUrl: string | null
   description: string | null
   heroImageUrl: string | null
+  hasSignup: boolean // source event has an active built-in sign-up
   slug: string
   select: boolean
   tbc: boolean
@@ -37,6 +39,8 @@ type UploadResult = {
   title: string
   ok: boolean
   reason: string | null
+  // Set when the event was created but its sign-up couldn't be copied.
+  signupError: string | null
 }
 
 function describeUploadError(error: { code?: string; message: string }): string {
@@ -63,6 +67,7 @@ export default function GenerateCalendarPanel({ yearOptions, defaultSourceYear, 
   const [generated, setGenerated] = useState(false)
   const [rows, setRows] = useState<GeneratedRow[]>([])
 
+  const [includeSignups, setIncludeSignups] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [uploadSummary, setUploadSummary] = useState<UploadResult[] | null>(null)
 
@@ -78,7 +83,7 @@ export default function GenerateCalendarPanel({ yearOptions, defaultSourceYear, 
     const { startISO, endISO } = getColumbianYearBounds(sourceYear)
     const { data, error } = await supabase
       .from('events')
-      .select('*')
+      .select('*, signups(id)')
       .gte('starts_at', startISO)
       .lt('starts_at', endISO)
       .order('starts_at', { ascending: true })
@@ -92,7 +97,7 @@ export default function GenerateCalendarPanel({ yearOptions, defaultSourceYear, 
       return
     }
 
-    const source = (data ?? []) as Event[]
+    const source = (data ?? []) as (Event & { signups: { id: string } | null })[]
     const newRows: GeneratedRow[] = source.map((ev) => {
       const destStartsAtIso = rollInstantToColumbianYear(ev.starts_at, sourceYear, destYear)
       const destStartsAtLocal = isoToLocalDateTimeInput(destStartsAtIso)
@@ -115,6 +120,7 @@ export default function GenerateCalendarPanel({ yearOptions, defaultSourceYear, 
         locationMapUrl: ev.location_map_url,
         description: ev.description,
         heroImageUrl: ev.hero_image_url,
+        hasSignup: ev.signup_mode === 'internal' && Boolean(ev.signups),
         slug: buildDestinationSlug(ev.title, destStartsAtLocal),
         select: true,
         tbc: false,
@@ -146,6 +152,9 @@ export default function GenerateCalendarPanel({ yearOptions, defaultSourceYear, 
         location_map_url: row.locationMapUrl,
         description: row.description,
         hero_image_url: row.heroImageUrl,
+        // External sign-up links are never carried over. When a built-in
+        // sign-up is copied, copy_signup switches the mode to 'internal'.
+        signup_mode: 'none',
         signup_url: null,
         signup_deadline: null,
         is_published: row.isPublished,
@@ -157,9 +166,15 @@ export default function GenerateCalendarPanel({ yearOptions, defaultSourceYear, 
       let slug = row.slug
       let lastError: { code?: string; message: string } | null = null
       for (let attempt = 0; attempt < 5; attempt++) {
-        const { error } = await supabase.from('events').insert({ ...basePayload, slug })
+        const { data, error } = await supabase
+          .from('events').insert({ ...basePayload, slug }).select('id').single()
         if (!error) {
-          return { key: row.key, title, ok: true, reason: null }
+          let signupError: string | null = null
+          if (includeSignups && row.hasSignup) {
+            const copied = await copySignup(supabase, row.key, data.id)
+            if (!copied.ok) signupError = copied.error
+          }
+          return { key: row.key, title, ok: true, reason: null, signupError }
         }
         lastError = error
         if (error.code === '23505') {
@@ -173,6 +188,7 @@ export default function GenerateCalendarPanel({ yearOptions, defaultSourceYear, 
         title,
         ok: false,
         reason: lastError ? describeUploadError(lastError) : 'Upload failed.',
+        signupError: null,
       }
     }))
 
@@ -181,6 +197,7 @@ export default function GenerateCalendarPanel({ yearOptions, defaultSourceYear, 
   }
 
   const selectedCount = rows.filter((r) => r.select).length
+  const signupRowCount = rows.filter((r) => r.hasSignup).length
 
   return (
     <div className="gcp">
@@ -255,7 +272,12 @@ export default function GenerateCalendarPanel({ yearOptions, defaultSourceYear, 
                         aria-label={`Mark ${row.title} as TBC`}
                       />
                     </td>
-                    <td className="gcp-title">{row.title}</td>
+                    <td className="gcp-title">
+                      {row.title}
+                      {row.hasSignup && (
+                        <span className="gcp-signup-tag" title="Source event has a built-in sign-up">Sign-up</span>
+                      )}
+                    </td>
                     <td>{EVENT_TYPE_LABEL[row.eventType] ?? row.eventType}</td>
                     <td>
                       <div className="gcp-dt-cell">
@@ -291,6 +313,18 @@ export default function GenerateCalendarPanel({ yearOptions, defaultSourceYear, 
           </div>
 
           <div className="gcp-upload-bar">
+            <label className="gcp-include">
+              <input
+                type="checkbox" checked={includeSignups}
+                onChange={(e) => setIncludeSignups(e.target.checked)}
+              />
+              Include sign-ups
+              <span className="gcp-include-hint">
+                {signupRowCount === 0
+                  ? '(none of these events has a built-in sign-up)'
+                  : `(copies the built-in sign-up of ${signupRowCount} event${signupRowCount === 1 ? '' : 's'} — spots and coordinators, never volunteers)`}
+              </span>
+            </label>
             <button
               type="button" className="btn btn-primary"
               onClick={handleUpload} disabled={uploading || selectedCount === 0}
@@ -306,9 +340,17 @@ export default function GenerateCalendarPanel({ yearOptions, defaultSourceYear, 
           <h2 className="gcp-summary-title">Upload results</h2>
           <ul className="gcp-summary-list">
             {uploadSummary.map((r) => (
-              <li key={r.key} className={r.ok ? 'gcp-summary-ok' : 'gcp-summary-fail'}>
-                {r.ok ? '✓' : '✗'} {r.title}
+              <li
+                key={r.key}
+                className={!r.ok ? 'gcp-summary-fail' : r.signupError ? 'gcp-summary-warn' : 'gcp-summary-ok'}
+              >
+                {r.ok ? (r.signupError ? '⚠' : '✓') : '✗'} {r.title}
                 {!r.ok && r.reason && <span className="gcp-summary-reason"> — {r.reason}</span>}
+                {r.ok && r.signupError && (
+                  <span className="gcp-summary-reason">
+                    {' '}— event created, but its sign-up couldn&apos;t be copied ({r.signupError}). It has no sign-up.
+                  </span>
+                )}
               </li>
             ))}
           </ul>
@@ -365,7 +407,14 @@ function GenerateCalendarPanelStyles() {
         width: 32px; flex-shrink: 0; text-align: right;
       }
 
-      .gcp-upload-bar { display: flex; margin-bottom: 22px; }
+      .gcp-upload-bar { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; margin-bottom: 22px; }
+      .gcp-include { display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+        font-size: 14.5px; font-weight: 600; color: var(--color-navy); cursor: pointer; }
+      .gcp-include-hint { font-weight: 400; font-size: 12.5px; color: var(--color-muted); }
+      .gcp-signup-tag { margin-left: 8px; font-size: 10.5px; font-weight: 700; letter-spacing: .03em;
+        color: var(--color-muted); border: 1px solid var(--color-border-strong); border-radius: 999px;
+        padding: 1px 7px; vertical-align: middle; }
+      .gcp-summary-warn { color: #7A5A00; }
 
       .gcp-summary { max-width: 720px; background: #fff; border: 1px solid var(--color-border);
         border-radius: 12px; padding: 24px 26px; box-shadow: var(--shadow-card); }
