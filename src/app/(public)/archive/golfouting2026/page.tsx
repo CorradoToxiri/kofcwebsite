@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
+import PhoneLink from '@/components/PhoneLink'
 
 export const metadata: Metadata = {
   title: 'Golf Outing 2026',
@@ -262,8 +263,8 @@ function ContactSection() {
     <section className="go-contact-section">
       <div className="wrap">
         <p className="go-contact">
-          Questions? For sponsorships, contact Sean Farley at (201) 286-7206. For golf, contact
-          Ed Dowd at (201) 787-9385. Or email us at{' '}
+          Questions? For sponsorships, contact Sean Farley at <PhoneLink number="(201) 286-7206" />. For golf, contact
+          Ed Dowd at <PhoneLink number="(201) 787-9385" />. Or email us at{' '}
           <a href="mailto:kofc6033@churchofpresentation.org">
             kofc6033@churchofpresentation.org
           </a>

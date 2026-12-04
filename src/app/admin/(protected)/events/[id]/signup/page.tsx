@@ -1,10 +1,12 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { headers } from 'next/headers'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import type { Coordinator, Event, Signup, SignupSpot } from '@/lib/supabase/types'
 import { sortSpots } from '@/lib/signups/spotOrder'
 import { countPlaces } from '@/lib/signups/counts'
 import { TZ } from '@/lib/utils/dates'
+import ShareLink from './_components/ShareLink'
 import SignupEditor, { type CopySource, type SpotWithCount } from './_components/SignupEditor'
 
 export const metadata = { title: 'Sign-up · Admin' }
@@ -15,6 +17,16 @@ function headingDate(iso: string): string {
   const date = d.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: TZ })
   const time = d.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TZ })
   return `${date} · ${time}`
+}
+
+// Base URL of the site as this request reached it: https://www.kofc6033.org in
+// production, http://localhost:3000 locally, the preview URL on Vercel previews.
+async function siteOrigin(): Promise<string> {
+  const h = await headers()
+  const host = h.get('x-forwarded-host') ?? h.get('host') ?? 'www.kofc6033.org'
+  const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)
+  const proto = h.get('x-forwarded-proto')?.split(',')[0]?.trim() ?? (isLocal ? 'http' : 'https')
+  return `${proto}://${host}`
 }
 
 const BANNER: Record<string, string> = {
@@ -83,7 +95,7 @@ export default async function EventSignupPage({
     supabase.from('signup_registrations').select('spot_id, places').eq('signup_id', signup.id),
     supabase.from('coordinators').select('*').order('full_name', { ascending: true }),
     supabase.from('signup_coordinators').select('coordinator_id').eq('signup_id', signup.id),
-    supabase.from('events').select('id, title, starts_at, signups!inner(id)')
+    supabase.from('events').select('id, title, starts_at, signups!inner(id, email_required, phone_required)')
       .eq('signup_mode', 'internal').neq('id', id)
       .order('starts_at', { ascending: false }),
   ])
@@ -91,6 +103,7 @@ export default async function EventSignupPage({
   // Counts are PLACES, not registrations (spec §1).
   const regs = (regsRes.data ?? []) as { spot_id: string | null; places: number }[]
   const placesCount = countPlaces(regs)
+  const wholeEventPlaces = countPlaces(regs.filter((r) => r.spot_id == null))
   const perSpot = new Map<string, number>()
   for (const r of regs) if (r.spot_id) perSpot.set(r.spot_id, (perSpot.get(r.spot_id) ?? 0) + r.places)
 
@@ -100,8 +113,17 @@ export default async function EventSignupPage({
   }))
   const coordinators = (coordsRes.data ?? []) as Coordinator[]
   const tickedIds = ((ticksRes.data ?? []) as { coordinator_id: string }[]).map((t) => t.coordinator_id)
-  const copySources = ((sourcesRes.data ?? []) as { id: string; title: string; starts_at: string }[])
-    .map(({ id: sid, title, starts_at }): CopySource => ({ id: sid, title, startsAt: starts_at }))
+  type SourceRow = {
+    id: string; title: string; starts_at: string
+    signups: { email_required: boolean; phone_required: boolean } | { email_required: boolean; phone_required: boolean }[]
+  }
+  const copySources = ((sourcesRes.data ?? []) as SourceRow[]).map((row): CopySource => {
+    const su = Array.isArray(row.signups) ? row.signups[0] : row.signups
+    return {
+      id: row.id, title: row.title, startsAt: row.starts_at,
+      emailRequired: Boolean(su?.email_required), phoneRequired: Boolean(su?.phone_required),
+    }
+  })
 
   // Remount the editor whenever the saved data changes (after Save or Copy),
   // so its local form state always starts from what's in the database.
@@ -118,6 +140,7 @@ export default async function EventSignupPage({
     <div className="evp">
       {header}
       {banner && <div className="evp-success" role="status">{banner}</div>}
+      <ShareLink url={`${await siteOrigin()}/volunteer/${event.slug}`} isPublished={event.is_published} />
       <SignupEditor
         key={editorKey}
         eventId={id}
@@ -125,6 +148,7 @@ export default async function EventSignupPage({
         signup={signup}
         spots={spots}
         placesCount={placesCount}
+        wholeEventPlaces={wholeEventPlaces}
         coordinators={coordinators}
         tickedIds={tickedIds}
         copySources={copySources}

@@ -1,6 +1,6 @@
 # kofcwebsite — Volunteer Sign-up System: Spec
 
-**Status:** v1.3 — 3 Dec 2026. Source of truth for all build prompts (031+).
+**Status:** v1.6 — 4 Dec 2026. Source of truth for all build prompts (031+).
 **Goal:** Replace SignUp.com for council volunteer events with a built-in, mobile-first sign-up system on kofc6033.org.
 **Principle:** A subset of SignUp.com, not a clone. Simplest possible flow for volunteers (many are older and on phones); admin work stays in the existing admin portal.
 
@@ -26,7 +26,7 @@ Each event has exactly one of:
 
 Admin event screen: a selector None / External link / Built-in. Mutually exclusive (enforced in DB, not only UI).
 
-Public calendar/home pages look identical in both cases — same "Sign up" button. Only the target changes: external opens the URL in a new tab; built-in opens the site's own sign-up page in the same tab.
+Public calendar/home pages look identical in both cases — same "Sign up" button, and both open in a **new tab**: external → the URL; built-in → `/volunteer/<slug>`.
 
 Migration is gradual: events move from SignUp.com to built-in one at a time.
 
@@ -41,6 +41,12 @@ Migration is gradual: events move from SignUp.com to built-in one at a time.
 - **Rescheduling:** when an event's local *date* changes on save and its sign-up has dated spots, the admin is asked "Move the sign-up spots to match?" (Yes/No, listing old → new dates). Yes shifts every dated spot by the same number of days, keeping local times; undated spots unchanged. A time-only change doesn't prompt. If volunteers are signed up, the dialog notes they aren't notified automatically.
 - Sign-up with no spots: optional **overall capacity** for the whole event (e.g. restaurant limit of 40).
 - Capacity rule (spots and overall): empty field = no limit. When the limit is reached, the spot/event shows "Full".
+- Spots can't be added while people are signed up for the event as a whole (no-spot registrations); and a no-spot registration can't exist while the sign-up has spots. Enforced in the admin UI (clear message) and in the database.
+
+### Contact requirements (per sign-up)
+- Admin sign-up screen, between instructions and spots: **Email: Optional / Required**, **Mobile phone: Optional / Required**. Default Optional for both on a new sign-up; copied with the sign-up (all three copy paths).
+- Applies to **volunteers on the public form** only, checked in the form and again server-side. The `volunteers.email` / `phone` columns stay nullable.
+- Admin-entered registrations may lack required details (warning, but allowed). Changing the setting doesn't affect existing registrations. Self-service editing (033) can't remove a required field.
 
 ## 4. Copying sign-ups
 
@@ -57,14 +63,21 @@ Typical workflow: build the year's calendar in batch (no sign-ups), then add sig
 
 ## 5. Public sign-up page (mobile-first)
 
-Very easy, uncluttered on a phone; reached from an SMS link or the calendar's "Sign up" button.
+Very easy, uncluttered on a phone; reached from an SMS link or the calendar's "Sign up" button (new tab).
+
+- **Own simplified layout:** slim top bar (council logo + name) with a **Close** button (tries to close the tab; if the browser refuses — e.g. opened from a text — goes to the site calendar), the sign-up content, one-line footer with the council email. No site header/nav/footer.
 
 - Header: the event's own details — title, date/time, place, event description — then the volunteer instructions (if any).
 - Spots listed with "N of M filled" and the **full names** of volunteers (organizers need to see who joined at a glance; many similar names). Full spots show **"Full"** and can't be selected. No waitlist.
-- Join flow: pick spot (if any) → **name (required)**, **email (optional)**, **phone (optional)**, **number of places 1–4** (default 1), **other names (optional, shown when places > 1)**, **note or question for the organizers (optional, private)** → save → confirmation screen.
-- Minimum path for older volunteers: tap Join, type name, save.
+- Join flow: pick spot (if any) → **name (required)**, **email** and **mobile phone** (optional or required per sign-up; labels show "(optional)"/"(required)", required fields get a red asterisk),  **number of places 1–4** (default 1), **other names (optional, shown when places > 1)**, **note or question for the organizers (optional, private)** → save → confirmation screen.
+- Minimum path for older volunteers (when contact details are optional): tap Join, type name, save.
+- Form errors appear directly above the Sign up button, scrolled into view and focused; field errors under the field.
 - Confirmation screen explains: if no email given, they can't edit or cancel themselves later — contact the organizer.
-- If an email is already registered for this event: don't create a duplicate; offer to re-send the edit link.
+- A volunteer may sign up for **several spots** of the same event.
+- **Duplicates, per spot** (or per event when there are no spots):
+  - same email (case-insensitive) on the same spot → refused ("You're already signed up for this spot with this email"); 033 adds a re-send of the edit link.
+  - same name (case/space-insensitive) on the same spot → soft warning: "Someone named Joe Smith is already signed up for this spot. If that's you, you're all set." Buttons **Back** / **Sign up anyway**.
+  - same phone → allowed, no warning.
 - Sign-ups close at the event's `signup_deadline`; if empty, at event start.
 - Spam protection: honeypot field + rate limiting. No CAPTCHA.
 - Notice that names appear publicly on the sign-up page (in confirmation email and on the form).
@@ -73,7 +86,7 @@ Very easy, uncluttered on a phone; reached from an SMS link or the calendar's "S
 ## 6. Volunteer self-service (edit / cancel)
 
 - Only possible when an email was given.
-- The confirmation email contains a private edit link (random token, stored hashed). No volunteer accounts — Supabase Auth stays admin-only.
+- **One edit link per person per event** (not per spot): it opens a page listing all of that person's registrations for the event (matched via their volunteer record/email), where each can be changed or cancelled. Tokens are random, stored hashed, tied to (sign-up, volunteer) — not to a single registration (033 replaces `signup_registrations.edit_token_hash` with this). Every confirmation email carries a working link; earlier links stay valid. Each confirmation email summarizes **all** of the person's spots for that event. No volunteer accounts — Supabase Auth stays admin-only.
 - "Lost your link?" form: enter email → link re-sent (generic response either way, so it doesn't reveal who's registered).
 - Volunteers can change spot, places, details, note, or cancel **until the event starts** (new sign-ups close earlier, at the deadline).
 
@@ -124,8 +137,9 @@ Not for new sign-ups (without a note) or admin edits. Content: what changed + up
 ## 11. Volunteers directory
 
 - One record per person. Every registration (public or admin) creates or updates it.
-- Matching: by email if given, else by phone; else a new record (duplicates accepted for name-only sign-ups).
-- Latest details win (new phone updates the record).
+- Matching: by email if given (one person per email); else by phone **only when the name also matches** (normalized); else a new record (duplicates accepted for name-only sign-ups).
+- Latest details win in the directory (new phone/name updates the record).
+- **Each registration stores its own `full_name`** as typed at sign-up. Everything that shows who signed up (public list, duplicate-name check, admin list, reports) uses the registration's name, so later directory updates never rename earlier sign-ups.
 - Seeded once from SignUp.com participant exports via a one-time SQL import (merge by email). No permanent import button.
 
 ## 12. Security
@@ -155,6 +169,9 @@ Waitlist · SMS · volunteer accounts · CAPTCHA · reusable spot templates · p
 - Before slice 3: create the shared mailbox + Entra app registration (step-by-step instructions to be provided); confirm tenant admin access.
 - Now: check how Supabase sends admin magic-link emails. If via Office 365 SMTP with password, it may break at end of Dec 2026 — re-enable SMTP AUTH in the tenant short-term, plan an alternative.
 - For slice 5: SignUp.com participant CSV exports.
+
+**After the sign-up feature is complete (after 034) — security follow-up:**
+- [ ] **Rotate the Supabase service role key** (it was exposed in a chat screenshot, 3 Dec 2026). Move to Supabase's new key types: create a secret key (`sb_secret_…`) + use the publishable key (`sb_publishable_…`), replace `SUPABASE_SERVICE_ROLE_KEY` and the public anon-key env var in `.env.local` and Vercel (save the secret one as Vercel type **Secret** — the current one is stored as readable Config), have Claude Code confirm the code works with the new keys, redeploy and test site + admin, then **disable the legacy JWT keys** in Supabase.
 
 ## 16. Open questions
 

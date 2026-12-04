@@ -52,6 +52,8 @@ export type Signup = {
   event_id: string
   instructions: string | null      // volunteer instructions (not the event description)
   capacity: number | null          // overall limit when there are no spots; null = no limit
+  email_required: boolean          // public form: email required (false = optional)
+  phone_required: boolean          // public form: mobile phone required (false = optional)
   reminder_sent_at: string | null
   report_sent_at: string | null
   created_at: string
@@ -84,6 +86,7 @@ export type SignupRegistration = {
   signup_id: string
   spot_id: string | null
   volunteer_id: string
+  full_name: string                // name as typed at sign-up (shown publicly; the volunteer record may be newer)
   places: number                   // 1–4
   other_names: string | null
   note: string | null              // private note/question for organizers; never public
@@ -169,3 +172,68 @@ export type Photo = {
   is_published: boolean
   created_at: string
 }
+
+// ── Public sign-up (migration 032) — returned by service_role-only functions ──
+
+export type PublicRateLimit = {
+  id: number
+  key_hash: string
+  action: string
+  created_at: string
+}
+
+export type SignupState = 'open' | 'deadline' | 'started'
+
+export type PublicSignupSpot = {
+  id: string
+  name: string | null
+  starts_at: string | null
+  ends_at: string | null
+  capacity: number | null
+  sort_order: number
+  filled: number            // places, not registrations
+  names: string[]           // "Joe Smith", "Mark Rossi +1"
+}
+
+// get_public_signup(slug). Contains no emails, phones, notes or other names.
+export type PublicSignup = {
+  event: {
+    slug: string
+    title: string
+    starts_at: string
+    ends_at: string | null
+    location_name: string | null
+    location_address: string | null
+    location_map_url: string | null
+    description: string | null
+    signup_deadline: string | null
+  }
+  signup: {
+    instructions: string | null
+    capacity: number | null
+    state: SignupState
+    email_required: boolean
+    phone_required: boolean
+  }
+  spots: PublicSignupSpot[]
+  // Only when the sign-up has no spots: the whole event as one group.
+  whole_event: { capacity: number | null; filled: number; names: string[] } | null
+}
+
+// register_for_signup(...)
+export type RegisterResult =
+  | {
+      status: 'ok'
+      registration_id: string
+      places: number
+      spot: { name: string | null; starts_at: string | null; ends_at: string | null } | null
+    }
+  | { status: 'rate_limited' | 'not_found' | 'spot_required' | 'already_registered' | 'full' }
+  | { status: 'closed'; reason: 'deadline' | 'started' }
+  | { status: 'invalid'; field: string; message: string }
+  | { status: 'invalid_email' | 'email_required'; field: 'email' }
+  | { status: 'invalid_phone' | 'phone_required'; field: 'phone' }
+  | { status: 'not_enough_places'; places_left: number }
+  // Someone with the same name is already on this spot; resend with
+  // p_confirm_duplicate_name = true ("Sign up anyway") to go ahead.
+  | { status: 'possible_duplicate_name'; name: string }

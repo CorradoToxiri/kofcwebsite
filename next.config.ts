@@ -1,6 +1,7 @@
 import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: ['10.0.0.52'],
   images: {
     remotePatterns: [
       // Supabase Storage (all projects under supabase.co)

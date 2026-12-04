@@ -2,6 +2,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import type { Event } from '@/lib/supabase/types'
+import { eventSignupLink } from '@/lib/signups/signupLink'
 import { eventDateParts, shortWeekdayTimeRange, shortWeekdayDateTimeRange, monthYearPill, shortDate, formatTimeRange } from '@/lib/utils/dates'
 import { PillarsGrid } from '@/components/PillarsGrid'
 import { HeroBanner } from '@/components/HeroBanner'
@@ -322,7 +323,7 @@ function EventRow({ event }: { event: Event }) {
   const tag = EVENT_TYPE_LABEL[event.event_type] ?? 'Event'
   const timeDisplay = formatTimeRange(event.starts_at, event.ends_at)
   const locationTime = [event.location_name, timeDisplay].filter(Boolean).join(' · ')
-  const hasSignup = Boolean(event.signup_url)
+  const signup = eventSignupLink(event)
 
   const rsvpText = (() => {
     if (event.signup_deadline) {
@@ -354,8 +355,8 @@ function EventRow({ event }: { event: Event }) {
       </div>
 
       <div className="activity-right">
-        {hasSignup ? (
-          <a className="btn btn-ghost" href={event.signup_url!} target="_blank" rel="noopener noreferrer">
+        {signup ? (
+          <a className="btn btn-ghost" href={signup.href} target="_blank" rel="noopener noreferrer">
             Sign Up →
           </a>
         ) : (

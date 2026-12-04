@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
+import PhoneLink from '@/components/PhoneLink'
 
 export const metadata: Metadata = {
   title: 'Golf Outing — Thank You',
@@ -218,8 +219,8 @@ function ClosingSection() {
           Interested in next year&rsquo;s outing? Watch this page for details, or reach out below.
         </p>
         <p className="gty-contact">
-          Questions? For sponsorships, contact Sean Farley at (201) 286-7206. For golf, contact
-          Ed Dowd at (201) 787-9385. Or email us at{' '}
+          Questions? For sponsorships, contact Sean Farley at <PhoneLink number="(201) 286-7206" />. For golf, contact
+          Ed Dowd at <PhoneLink number="(201) 787-9385" />. Or email us at{' '}
           <a href="mailto:kofc6033@churchofpresentation.org">
             kofc6033@churchofpresentation.org
           </a>

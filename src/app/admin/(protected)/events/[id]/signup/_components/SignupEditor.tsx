@@ -10,7 +10,7 @@ import { filledLabel, peopleLabel } from '@/lib/signups/counts'
 import { sortSpots } from '@/lib/signups/spotOrder'
 
 export type SpotWithCount = SignupSpot & { placesCount: number }
-export type CopySource = { id: string; title: string; startsAt: string }
+export type CopySource = { id: string; title: string; startsAt: string; emailRequired: boolean; phoneRequired: boolean }
 
 type Props = {
   eventId: string
@@ -18,6 +18,7 @@ type Props = {
   signup: Signup
   spots: SpotWithCount[]   // already in display order
   placesCount: number      // people signed up across the sign-up
+  wholeEventPlaces: number // people signed up for the event as a whole (no spot)
   coordinators: Coordinator[]
   tickedIds: string[]
   copySources: CopySource[]
@@ -105,6 +106,8 @@ export default function SignupEditor(props: Props) {
   const eventDate = splitLocal(props.eventStartsAt).date
 
   const [instructions, setInstructions] = useState(props.signup.instructions ?? '')
+  const [emailRequired, setEmailRequired] = useState(props.signup.email_required)
+  const [phoneRequired, setPhoneRequired] = useState(props.signup.phone_required)
   const [capacity, setCapacity] = useState(props.signup.capacity == null ? '' : String(props.signup.capacity))
   const [spots, setSpots] = useState<SpotRow[]>(() => props.spots.map(rowFromSpot))
   const [coordinators, setCoordinators] = useState<Coordinator[]>(props.coordinators)
@@ -133,6 +136,11 @@ export default function SignupEditor(props: Props) {
   }
 
   function addSpot() {
+    // Spots and whole-event sign-ups can't coexist (the database refuses too).
+    if (props.wholeEventPlaces > 0) {
+      setMessage({ kind: 'error', text: wholeEventBlockText(props.wholeEventPlaces) })
+      return
+    }
     setSpots((rows) => [...rows, {
       key: newKey(), id: null, name: '', date: eventDate, startTime: '', endTime: '',
       capacity: '', placesCount: 0,
@@ -232,7 +240,12 @@ export default function SignupEditor(props: Props) {
     const overall = spots.length === 0 ? parseCapacity(capacity) : null
     const { error: sErr } = await supabase
       .from('signups')
-      .update({ instructions: instructions.trim() || null, capacity: overall === 'invalid' ? null : overall })
+      .update({
+        instructions: instructions.trim() || null,
+        capacity: overall === 'invalid' ? null : overall,
+        email_required: emailRequired,
+        phone_required: phoneRequired,
+      })
       .eq('id', props.signup.id)
     if (sErr) return fail("Couldn't save the sign-up. Please try again.")
 
@@ -265,6 +278,9 @@ export default function SignupEditor(props: Props) {
           .single()
         if (error || !data) {
           setSpots(working)
+          if (error?.hint === 'whole_event_registrations') {
+            return fail(`Couldn't add ${spotLabel(r, i)}: ${error.message} Remove those people first.`)
+          }
           return fail(`Couldn't save ${spotLabel(r, i)}. Please try again.`)
         }
         working[i] = { ...r, id: data.id }
@@ -364,9 +380,16 @@ export default function SignupEditor(props: Props) {
       ...(props.signup.capacity != null ? [`the overall limit (${props.signup.capacity})`] : []),
       ...(savedTicks > 0 ? [`${savedTicks} coordinator tick${savedTicks === 1 ? '' : 's'}`] : []),
     ]
-    const what = replaced.length > 0
+    // Contact requirements are always copied; mention them when they'd change.
+    const savedReq = { email: props.signup.email_required, phone: props.signup.phone_required }
+    const reqChanges = [
+      ...(savedReq.email !== source.emailRequired ? [`email becomes ${source.emailRequired ? 'required' : 'optional'}`] : []),
+      ...(savedReq.phone !== source.phoneRequired ? [`mobile phone becomes ${source.phoneRequired ? 'required' : 'optional'}`] : []),
+    ]
+    const what = (replaced.length > 0
       ? `This replaces this sign-up's ${listJoin(replaced)}.`
-      : 'This replaces the instructions, spots, overall limit and coordinator ticks.'
+      : 'This replaces the instructions, spots, overall limit and coordinator ticks.') +
+      (reqChanges.length > 0 ? ` Contact details from volunteers change too: ${listJoin(reqChanges)}.` : '')
     const ok = window.confirm(
       `Replace this sign-up with a copy from “${source.title}” (${formatSourceDate(source.startsAt)})?\n\n` +
       `${what} Spot dates move to match this event's date. Volunteers are never copied. ` +
@@ -416,7 +439,20 @@ export default function SignupEditor(props: Props) {
         />
       </section>
 
-      {/* 2. Spots */}
+      {/* 2. Contact details from volunteers */}
+      <section className="sue-card">
+        <h2 className="sue-h">Contact details from volunteers</h2>
+        <p className="sue-help">
+          What the public sign-up form asks for. Name is always required. Volunteers you add
+          yourself aren&apos;t held to these, and changing them doesn&apos;t affect people already signed up.
+        </p>
+        <div className="sue-req">
+          <RequirementChoice label="Email" name="sue-email-req" value={emailRequired} onChange={setEmailRequired} disabled={busy} />
+          <RequirementChoice label="Mobile phone" name="sue-phone-req" value={phoneRequired} onChange={setPhoneRequired} disabled={busy} />
+        </div>
+      </section>
+
+      {/* 3. Spots */}
       <section className="sue-card">
         <h2 className="sue-h">Spots <span className="sue-hint">(optional)</span></h2>
         <p className="sue-help">
@@ -509,7 +545,7 @@ export default function SignupEditor(props: Props) {
         </button>
       </section>
 
-      {/* 3. Overall limit (only without spots) */}
+      {/* 4. Overall limit (only without spots) */}
       {spots.length === 0 && (
         <section className="sue-card">
           <h2 className="sue-h">Overall limit</h2>
@@ -523,7 +559,7 @@ export default function SignupEditor(props: Props) {
         </section>
       )}
 
-      {/* 4. Coordinators */}
+      {/* 5. Coordinators */}
       <section className="sue-card">
         <h2 className="sue-h">Coordinators</h2>
         <p className="sue-help">Ticked coordinators receive the volunteer report and cancellation alerts.</p>
@@ -580,7 +616,7 @@ export default function SignupEditor(props: Props) {
         </button>
       </div>
 
-      {/* 5. Copy from another event */}
+      {/* 6. Copy from another event */}
       <section className="sue-card sue-copy">
         <h2 className="sue-h">Copy sign-up from…</h2>
         {!canCopy ? (
@@ -592,7 +628,7 @@ export default function SignupEditor(props: Props) {
         ) : (
           <>
             <p className="sue-help">
-              Replaces the instructions, spots, overall limit and coordinators with a copy from
+              Replaces the instructions, contact settings, spots, overall limit and coordinators with a copy from
               another event. Spot dates move to match this event. Volunteers are never copied.
             </p>
             <div className="sue-copy-row">
@@ -616,6 +652,30 @@ export default function SignupEditor(props: Props) {
 
       <SignupEditorStyles />
     </div>
+  )
+}
+
+function wholeEventBlockText(places: number): string {
+  return `${peopleLabel(places)} ${places === 1 ? 'is' : 'are'} already signed up for the event as a whole. ` +
+    'Remove them first, or add spots before sharing the sign-up.'
+}
+
+// Optional / Required segmented pair.
+function RequirementChoice({ label, name, value, onChange, disabled }: {
+  label: string; name: string; value: boolean; onChange: (v: boolean) => void; disabled: boolean
+}) {
+  return (
+    <fieldset className="sue-seg-field">
+      <legend className="sue-label">{label}</legend>
+      <div className="sue-seg">
+        {([false, true] as const).map((req) => (
+          <label key={String(req)} className={`sue-seg-opt${value === req ? ' is-on' : ''}`}>
+            <input type="radio" name={name} checked={value === req} onChange={() => onChange(req)} disabled={disabled} />
+            {req ? 'Required' : 'Optional'}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   )
 }
 
@@ -660,6 +720,16 @@ function SignupEditorStyles() {
       .sue-add { margin-top: 4px; }
       .sue-f-cap { max-width: 220px; }
       .sue-spot .sue-f-cap { max-width: none; }
+
+      .sue-req { display: flex; gap: 28px; flex-wrap: wrap; }
+      .sue-seg-field { border: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+      .sue-seg { display: inline-flex; border: 1px solid var(--color-border-strong); border-radius: 8px; overflow: hidden; }
+      .sue-seg-opt { position: relative; padding: 8px 16px; font-size: 14px; font-weight: 600; cursor: pointer;
+        color: var(--color-navy); background: #fff; }
+      .sue-seg-opt + .sue-seg-opt { border-left: 1px solid var(--color-border-strong); }
+      .sue-seg-opt.is-on { background: var(--color-navy); color: #fff; }
+      .sue-seg-opt input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+      .sue-seg-opt:focus-within { outline: 2px solid var(--color-gold); outline-offset: -2px; }
 
       .sue-coords { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
       .sue-check { display: inline-flex; align-items: baseline; gap: 10px; cursor: pointer; font-size: 14.5px; }

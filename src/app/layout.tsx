@@ -28,6 +28,10 @@ export const metadata: Metadata = {
   },
   description:
     'Knights of Columbus Presentation Council #6033 serves the Church of the Presentation in Upper Saddle River, NJ. Chartered 1968. Faith, family, fraternity, and charity.',
+  // Stop iOS Safari from rewriting phone numbers into its own links (which
+  // also caused a hydration mismatch in the footer). Numbers we want tappable
+  // are real <a href="tel:…"> links (components/PhoneLink).
+  formatDetection: { telephone: false },
   openGraph: {
     siteName: 'Presentation Council #6033 · Knights of Columbus',
     locale: 'en_US',

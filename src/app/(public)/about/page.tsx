@@ -4,6 +4,7 @@ import { PillarsGrid } from '@/components/PillarsGrid'
 import { AboutVideo } from '@/components/AboutVideo'
 import { getSiteSettings, type SiteSettingsMap } from '@/lib/site-settings'
 import { getYearsServing } from '@/lib/utils/yearsServing'
+import PhoneLink from '@/components/PhoneLink'
 
 // ─── Metadata ───────────────────────────────────────────────────────────────
 
@@ -316,9 +317,7 @@ function ContactSection() {
               </address>
             </div>
             <div className="abt-agent-links">
-              <a href="tel:+18886322257" className="abt-agent-link">
-                (888) 632-2257
-              </a>
+              <PhoneLink number="(888) 632-2257" className="abt-agent-link" />
               <a href="mailto:charles.miraglia@kofc.org" className="abt-agent-link">
                 charles.miraglia@kofc.org
               </a>

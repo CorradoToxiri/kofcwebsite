@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import Image from 'next/image'
+import PhoneLink from '@/components/PhoneLink'
 
 export default function Footer() {
   return (
@@ -29,7 +30,7 @@ export default function Footer() {
               <strong style={{ color: '#fff', fontWeight: 600 }}>Church of the Presentation</strong><br />
               271 West Saddle River Road<br />
               Upper Saddle River, NJ 07458<br />
-              (201) 327-1313
+              <PhoneLink number="(201) 327-1313" style={{ color: 'inherit', textDecoration: 'none' }} />
             </address>
             {/* Social icons */}
             <div aria-label="Follow our council" style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>

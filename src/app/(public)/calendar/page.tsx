@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import type { Event } from '@/lib/supabase/types'
 import { eventDateParts, shortDate, isSameCalendarDay } from '@/lib/utils/dates'
 import { EVENT_TYPE_LABEL } from '@/lib/utils/eventTypes'
+import { eventSignupLink } from '@/lib/signups/signupLink'
 import { getColumbianYear } from '@/lib/utils/columbianYear'
 
 // ─── Metadata ───────────────────────────────────────────────────────────────
@@ -235,7 +236,7 @@ function UpcomingEventItem({ event: ev }: { event: Event }) {
   const { month, day } = eventDateParts(ev.starts_at)
   const dow      = new Date(ev.starts_at).toLocaleString('en-US', { weekday: 'short', timeZone: TZ })
   const typeLabel = EVENT_TYPE_LABEL[ev.event_type] ?? 'Event'
-  const hasSignup = Boolean(ev.signup_url)
+  const signup = eventSignupLink(ev)
 
   const rsvpNote = (() => {
     if (ev.signup_deadline) {
@@ -280,10 +281,10 @@ function UpcomingEventItem({ event: ev }: { event: Event }) {
         {ev.description && (
           <p className="cal-uitem-desc">{ev.description}</p>
         )}
-        {hasSignup && (
+        {signup && (
           <div className="cal-uitem-actions">
             <a
-              href={ev.signup_url!}
+              href={signup.href}
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-primary cal-signup-btn"
