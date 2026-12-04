@@ -21,7 +21,12 @@ const cards = [
   },
 ]
 
-export default async function AdminDashboardPage() {
+export default async function AdminDashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>
+}) {
+  const passwordUpdated = (await searchParams).password === 'updated'
   const supabase = await createSupabaseServerClient()
   const {
     data: { user },
@@ -36,6 +41,7 @@ export default async function AdminDashboardPage() {
 
   return (
     <div className="dash">
+      {passwordUpdated && <p className="dash-notice" role="status">Password updated</p>}
       <span className="dash-eyebrow">Presentation Council #6033</span>
       <h1 className="dash-title">Welcome, {name}.</h1>
       <p className="dash-lede">
@@ -55,6 +61,10 @@ export default async function AdminDashboardPage() {
 
       <style>{`
         .dash { max-width: 940px; }
+        .dash-notice {
+          margin: 0 0 22px; padding: 10px 14px; border-radius: 7px; font-size: 14px; font-weight: 600;
+          background: #e9f6ec; color: #1c6b34; border: 1px solid #b9e0c4;
+        }
         .dash-eyebrow {
           font-family: var(--font-sans); font-size: 12px; font-weight: 700;
           letter-spacing: .16em; text-transform: uppercase; color: var(--color-gold-dark);

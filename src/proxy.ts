@@ -10,9 +10,9 @@ import { NextResponse, type NextRequest } from 'next/server'
 //   2. Gate protected /admin/* pages behind an admin check sourced from the
 //      database (`profiles.role`), never from anything client-controlled.
 //
-// /admin/login and /admin/reset-password are the only public /admin paths.
-// The password-reset / invite email links land on /auth/callback (its own route
-// handler), which is outside this matcher.
+// /admin/login is the only public /admin path. The password-reset email link
+// lands on /auth/callback (its own route handler, outside this matcher), which
+// creates the session before forwarding to /admin/set-password.
 //
 // NOTE (defense in depth): Server Functions (Server Actions) POST to the route
 // they live on. A matcher change could silently drop proxy coverage, so the
@@ -20,7 +20,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 // proxy alone for authorization of mutations.
 // ---------------------------------------------------------------------------
 
-const PUBLIC_ADMIN_PATHS = ['/admin/login', '/admin/reset-password']
+const PUBLIC_ADMIN_PATHS = ['/admin/login']
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request })

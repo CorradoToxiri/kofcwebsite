@@ -15,7 +15,7 @@ function initialFeedback(errorParam: string | null): Feedback {
     case 'link_invalid':
       return {
         kind: 'error',
-        text: 'That link has expired or was already used. Please request a new one.',
+        text: 'This link has expired — request a new one.',
       }
     default:
       return null
@@ -99,7 +99,7 @@ function LoginForm() {
     setLoading(true)
     setFeedback(null)
     await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/auth/callback?next=/admin/reset-password`,
+      redirectTo: `${window.location.origin}/auth/callback?next=/admin/set-password`,
     })
     setLoading(false)
     // Always generic — don't reveal whether the address has an account.

@@ -111,7 +111,8 @@ export default function AdminChromeStyles() {
         .asb-item { white-space: nowrap; padding: 8px 12px; }
         .asb-item.is-active { box-shadow: inset 0 -3px 0 var(--color-gold); }
         .admin-content { padding: 22px 18px 48px; }
-        .atb { padding: 0 16px; }
+        .atb { padding: 10px 16px; height: auto; flex-wrap: wrap; }
+        .atb-actions { flex-wrap: wrap; }
       }
     `}</style>
   )

@@ -35,6 +35,9 @@ export default function AdminTopbar() {
             <polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" />
           </svg>
         </a>
+        <Link href="/admin/set-password" className="atb-btn atb-btn-ghost">
+          Change password
+        </Link>
         <button
           type="button"
           className="atb-btn atb-btn-logout"

@@ -27,6 +27,6 @@ export async function GET(request: NextRequest) {
 
 // Only allow internal, single-slash relative paths to avoid open-redirects.
 function safeNext(next: string | null): string {
-  if (next && next.startsWith('/') && !next.startsWith('//')) return next
-  return '/admin/reset-password'
+  if (next && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\')) return next
+  return '/admin/set-password'
 }
