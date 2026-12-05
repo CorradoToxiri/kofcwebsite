@@ -19,7 +19,7 @@ function formatStartsAt(iso: string): string {
   })
 }
 
-export default function EventsTable({ events }: { events: Event[] }) {
+export default function EventsTable({ events, signupCounts }: { events: Event[]; signupCounts: Record<string, number> }) {
   const router = useRouter()
   const [sortKey, setSortKey] = useState<SortKey>('starts_at')
   const [sortDir, setSortDir] = useState<SortDir>('desc')
@@ -132,10 +132,10 @@ export default function EventsTable({ events }: { events: Event[] }) {
                   )}
                   {ev.signup_mode === 'internal' && (
                     <Link
-                      href={`/admin/events/${ev.id}/signup`}
+                      href={`/admin/events/${ev.id}/signup?tab=setup`}
                       className="evt-signup-tag" title="Built-in sign-up — open setup"
                     >
-                      Sign-up
+                      Sign-up · {signupCounts[ev.id] ?? 0}
                     </Link>
                   )}
                 </div>
@@ -230,7 +230,7 @@ function EventsTableStyles() {
       .evt-signup-tag {
         font-size: 11px; font-weight: 700; letter-spacing: .03em; color: var(--color-navy);
         border: 1px solid var(--color-border-strong); border-radius: 999px; padding: 2px 8px;
-        text-decoration: none; opacity: .8;
+        text-decoration: none; opacity: .8; white-space: nowrap;
       }
       .evt-signup-tag:hover { opacity: 1; border-color: var(--color-navy); }
       .evt-actions-inner { display: flex; align-items: center; gap: 14px; white-space: nowrap; }

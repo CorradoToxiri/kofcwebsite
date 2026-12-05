@@ -29,6 +29,7 @@ export type SendEmailInput = {
   signupId?: string | null
   registrationId?: string | null
   eventTitle?: string | null    // kept in the log even after the event is deleted
+  attachments?: { filename: string; content: Buffer; contentType?: string }[]
 }
 
 export type SendEmailResult =
@@ -166,6 +167,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
           html: input.html,
           text: input.text,
           replyTo: input.replyTo ?? process.env.MAIL_REPLY_TO,
+          ...(input.attachments?.length ? { attachments: input.attachments } : {}),
         },
         { idempotencyKey: input.idempotencyKey },
       )

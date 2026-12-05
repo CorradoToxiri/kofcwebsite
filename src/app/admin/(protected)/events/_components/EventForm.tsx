@@ -318,7 +318,7 @@ export default function EventForm(props: Props) {
       }
       if (notice) {
         // Sent only now, so the emails show the saved date/time and moved spots.
-        const next = goToSignup ? `/admin/events/${eventId}/signup` : '/admin/events?success=updated_notified'
+        const next = goToSignup ? `/admin/events/${eventId}/signup?tab=setup` : '/admin/events?success=updated_notified'
         let outcome: NoticeOutcome
         try {
           const r = await sendRescheduleNotice(eventId, notice.message)
@@ -337,7 +337,7 @@ export default function EventForm(props: Props) {
         return
       }
       setSaving(false)
-      router.push(goToSignup ? `/admin/events/${eventId}/signup` : '/admin/events?success=updated')
+      router.push(goToSignup ? `/admin/events/${eventId}/signup?tab=setup` : '/admin/events?success=updated')
       return
     }
 
@@ -374,7 +374,7 @@ export default function EventForm(props: Props) {
         router.push(`/admin/events/${newId}/edit?warning=signup_copy_failed`)
         return
       }
-      router.push(goToSignup ? `/admin/events/${newId}/signup` : '/admin/events?success=created')
+      router.push(goToSignup ? `/admin/events/${newId}/signup?tab=setup` : '/admin/events?success=created')
       return
     }
 
@@ -385,7 +385,7 @@ export default function EventForm(props: Props) {
         router.push(`/admin/events/${newId}/edit?warning=signup_create_failed`)
         return
       }
-      router.push(goToSignup ? `/admin/events/${newId}/signup` : '/admin/events?success=created')
+      router.push(goToSignup ? `/admin/events/${newId}/signup?tab=setup` : '/admin/events?success=created')
       return
     }
 

@@ -445,6 +445,133 @@ export function eventRescheduledEmail(
   return { subject, html, text: plain }
 }
 
+const ALERT_FOOTER = 'You get this because you coordinate this sign-up.'
+
+// ── Reminder (spec §9) ───────────────────────────────────────────────────────
+
+// One per person: event details, all their spots, instructions, the admin's
+// message, the manage link and the sign-up page link.
+export function reminderEmail(
+  view: ManageView,
+  links: { manage: string; publicPage: string },
+  message: string | null,
+): RenderedEmail {
+  const title = view.event.title
+  const when = formatEventWhen(view.event.starts_at, view.event.ends_at)
+  const subject = `Reminder: ${title} — ${when.split(' · ')[0]}`
+  const intro = `This is a reminder that you're signed up to help with ${title}. Thank you!`
+  const changeLabel = "Can't make it anymore? Change or cancel"
+  const showChange = view.registrations.length > 0 && view.signup.editable
+  const html = layout({
+    preheader: `${title}: ${when}`,
+    heading: 'See you soon!',
+    body: [
+      p(esc(intro)),
+      adminMessageHtml(message),
+      eventHtml(view.event),
+      summaryHtml(view),
+      instructionsHtml(view),
+      showChange ? button(changeLabel, links.manage) : '',
+      publicPageHtml(view, links.publicPage),
+    ].join('\n'),
+  })
+  const plain = [
+    'See you soon!',
+    '',
+    intro,
+    ...adminMessageText(message),
+    '',
+    eventText(view.event),
+    '',
+    'YOUR SIGN-UP',
+    summaryText(view),
+    ...(view.signup.instructions ? ['', 'FOR VOLUNTEERS', view.signup.instructions] : []),
+    ...(showChange ? ['', `${changeLabel}:`, links.manage] : []),
+    ...publicPageText(view, links.publicPage),
+    ...textFooter(),
+  ].join('\n')
+  return { subject, html, text: plain }
+}
+
+// ── Report to coordinators (spec §9) ─────────────────────────────────────────
+
+export type ReportRow = {
+  name: string
+  places: number
+  otherNames: string | null
+  email: string | null
+  phone: string | null
+  note: string | null
+}
+
+export type ReportGroup = {
+  title: string | null       // spot name; null for a sign-up without spots
+  when: string | null        // spot date/time
+  count: string              // "3 of 5 filled" / "4 signed up"
+  rows: ReportRow[]
+}
+
+export type ReportInput = {
+  event: { title: string; starts_at: string; ends_at: string | null; location_name: string | null; location_address: string | null }
+  groups: ReportGroup[]
+  total: string              // "12 of 15 places filled" / "12 people signed up"
+}
+
+const DASH = '—'
+
+function reportTable(rows: ReportRow[]): string {
+  if (rows.length === 0) return p('No one signed up yet.', `color:${MUTED};`)
+  const th = (t: string) => `<th align="left" bgcolor="${CARD}" style="background-color:${CARD};padding:7px 8px;border:1px solid ${BORDER};font-family:${FONT};font-size:13px;line-height:18px;color:${MUTED};font-weight:700;">${t}</th>`
+  const td = (t: string) => `<td valign="top" style="padding:7px 8px;border:1px solid ${BORDER};font-family:${FONT};font-size:14px;line-height:20px;color:${INK};">${t}</td>`
+  const v = (x: string | null | undefined) => (x && x.trim() ? escLines(x) : `<span style="color:${MUTED};">${DASH}</span>`)
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;margin:0 0 18px;">
+<tr>${['Name', 'People', 'Other names', 'Email', 'Phone', 'Note'].map(th).join('')}</tr>
+${rows.map((r) => `<tr>${[v(r.name), String(r.places), v(r.otherNames), v(r.email), v(r.phone), v(r.note)].map(td).join('')}</tr>`).join('\n')}
+</table>`
+}
+
+export function reportEmail(r: ReportInput): RenderedEmail {
+  const when = formatEventWhen(r.event.starts_at, r.event.ends_at)
+  const where = [r.event.location_name, r.event.location_address].filter(Boolean) as string[]
+  const subject = `Volunteer report: ${r.event.title} — ${when.split(' · ')[0]}`
+  const html = layout({
+    preheader: `${r.total}. The full list is attached as a spreadsheet (CSV).`,
+    heading: 'Volunteer report',
+    footer: ALERT_FOOTER,
+    body: [
+      card(`<strong style="font-size:17px;color:${NAVY};">${esc(r.event.title)}</strong><br>${esc(when)}${where.length ? `<br><span style="color:${MUTED};">${where.map(esc).join('<br>')}</span>` : ''}`),
+      p(`<strong>${esc(r.total)}</strong>`),
+      ...r.groups.map((g) =>
+        (g.title || g.when
+          ? `<table ${TABLE} width="100%"><tr><td style="${text(16)}padding:6px 0 6px;"><strong style="color:${NAVY};">${esc(g.title ?? g.when ?? '')}</strong>${g.title && g.when ? ` <span style="color:${MUTED};">· ${esc(g.when)}</span>` : ''} <span style="color:${MUTED};">· ${esc(g.count)}</span></td></tr></table>`
+          : '') + reportTable(g.rows),
+      ),
+      p('The same list is attached as a spreadsheet (CSV) that opens in Excel.', `font-size:14px;line-height:21px;color:${MUTED};`),
+    ].join('\n'),
+  })
+  const plain = [
+    'Volunteer report',
+    '',
+    r.event.title,
+    when,
+    ...where,
+    '',
+    r.total,
+    ...r.groups.flatMap((g) => [
+      '',
+      [g.title ?? g.when, g.title && g.when ? g.when : null, g.count].filter(Boolean).join(' · ').toUpperCase(),
+      ...(g.rows.length === 0
+        ? ['  No one signed up yet.']
+        : g.rows.map((x) =>
+            `- ${x.name} (${x.places})${x.otherNames ? ` with ${x.otherNames}` : ''} · ${x.email ?? DASH} · ${x.phone ?? DASH}${x.note ? ` · Note: ${x.note.replace(/\r?\n/g, ' ')}` : ''}`)),
+    ]),
+    '',
+    'The same list is attached as a spreadsheet (CSV).',
+    ...textFooter(ALERT_FOOTER),
+  ].join('\n')
+  return { subject, html, text: plain }
+}
+
 // ── Coordinator alerts (spec §10) ────────────────────────────────────────────
 
 export type AlertInput = {
@@ -457,8 +584,6 @@ export type AlertInput = {
   cancelMessage?: string | null        // typed in the cancel confirmation (never stored)
   earlierNote?: string | null          // the cancelled registration's note, for context
 }
-
-const ALERT_FOOTER = 'You get this because you coordinate this sign-up.'
 
 export function coordinatorAlert(a: AlertInput): RenderedEmail {
   const drop = a.changes.length > 0

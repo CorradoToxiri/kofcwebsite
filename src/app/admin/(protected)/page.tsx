@@ -3,12 +3,73 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 
 export const metadata = { title: 'Dashboard · Admin' }
 
-const cards = [
-  {
-    href: '/admin/events',
-    label: 'Events',
-    blurb: 'Meetings, activities, and charity events shown across the site.',
-  },
+type Card = { href: string; label: string; blurb: string }
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+type SignupRow = {
+  signups: {
+    capacity: number | null
+    signup_spots: { id: string; capacity: number | null }[]
+    signup_registrations: { spot_id: string | null; places: number }[]
+  } | { capacity: number | null; signup_spots: { id: string; capacity: number | null }[]; signup_registrations: { spot_id: string | null; places: number }[] }[] | null
+}
+
+// Counts for the volunteer cards. "Needs volunteers" = an upcoming sign-up
+// with at least one limited spot (or the overall limit) not yet full —
+// the same rule as the Sign-ups screen's highlighted spots.
+async function volunteerCounts(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>) {
+  const [ev, vol, coord] = await Promise.all([
+    supabase.from('events')
+      .select('signups!inner(capacity, signup_spots(id, capacity), signup_registrations(spot_id, places))')
+      .eq('signup_mode', 'internal')
+      .gte('starts_at', new Date().toISOString()),
+    supabase.from('volunteers').select('id', { count: 'exact', head: true }).eq('hidden', false),
+    supabase.from('coordinators').select('id', { count: 'exact', head: true }).eq('hidden', false),
+  ])
+  const rows = (ev.data ?? []) as unknown as SignupRow[]
+  let need = 0
+  for (const row of rows) {
+    const su = Array.isArray(row.signups) ? row.signups[0] : row.signups
+    if (!su) continue
+    const regs = su.signup_registrations ?? []
+    const filled = (spotId: string | null) => regs.filter((r) => r.spot_id === spotId).reduce((n, r) => n + r.places, 0)
+    const spots = su.signup_spots ?? []
+    const needs = spots.length > 0
+      ? spots.some((s) => s.capacity != null && filled(s.id) < s.capacity)
+      : su.capacity != null && filled(null) < su.capacity
+    if (needs) need++
+  }
+  return { upcoming: rows.length, need, volunteers: vol.count ?? 0, coordinators: coord.count ?? 0 }
+}
+
+function buildCards(c: Awaited<ReturnType<typeof volunteerCounts>>): Card[] {
+  return [
+    {
+      href: '/admin/events',
+      label: 'Events',
+      blurb: 'Meetings, activities, and charity events shown across the site.',
+    },
+    {
+      href: '/admin/signups',
+      label: 'Sign-ups',
+      blurb: `${plural(c.upcoming, 'upcoming sign-up')} · ${c.need} need${c.need === 1 ? 's' : ''} volunteers`,
+    },
+    {
+      href: '/admin/volunteers',
+      label: 'Volunteers',
+      blurb: `${plural(c.volunteers, 'volunteer')} in the directory.`,
+    },
+    {
+      href: '/admin/coordinators',
+      label: 'Coordinators',
+      blurb: `${plural(c.coordinators, 'coordinator')} who get alerts and reports.`,
+    },
+    ...STATIC_CARDS,
+  ]
+}
+
+const STATIC_CARDS: Card[] = [
   {
     href: '/admin/officers',
     label: 'Officers',
@@ -37,6 +98,7 @@ export default async function AdminDashboardPage({
     .eq('id', user!.id)
     .single()
 
+  const cards = buildCards(await volunteerCounts(supabase))
   const name = profile?.display_name?.trim() || profile?.email?.split('@')[0] || 'Knight'
 
   return (

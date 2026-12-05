@@ -13,8 +13,6 @@ export type SignupSummary = {
   capacity: number | null
 }
 
-type CountEmbed = { count: number }[] | null | undefined
-
 // Summary of an event's built-in sign-up (whether active or dormant), or null
 // if the event has never had one.
 export async function getSignupSummary(
@@ -23,7 +21,7 @@ export async function getSignupSummary(
 ): Promise<SignupSummary | null> {
   const { data } = await supabase
     .from('signups')
-    .select('id, capacity, signup_spots(id, name, starts_at, sort_order), signup_coordinators(count), signup_registrations(places)')
+    .select('id, capacity, signup_spots(id, name, starts_at, sort_order), signup_coordinators(coordinators(hidden)), signup_registrations(places)')
     .eq('event_id', eventId)
     .maybeSingle()
   if (!data) return null
@@ -33,7 +31,9 @@ export async function getSignupSummary(
     capacity: data.capacity,
     spots,
     spotCount: spots.length,
-    coordinatorCount: (data.signup_coordinators as CountEmbed)?.[0]?.count ?? 0,
+    // Hidden coordinators don't count (034): they get no alerts or reports.
+    coordinatorCount: ((data.signup_coordinators ?? []) as unknown as { coordinators: { hidden: boolean } | null }[])
+      .filter((t) => t.coordinators && !t.coordinators.hidden).length,
     placesCount: countPlaces(data.signup_registrations as { places: number }[]),
   }
 }

@@ -115,6 +115,16 @@ export default function ManageSignup({ token, initialView }: { token: string; in
     return s.capacity - s.filled + own
   }
 
+  // Most people this registration can choose in a spot: up to 4 and what's
+  // free there — but never fewer than they already have when staying on
+  // their own spot (an admin may have overbooked it; keeping or reducing
+  // never needs room, 033).
+  function maxPlacesFor(spotId: string | null, reg: ManageRegistration): number {
+    const left = placesLeftFor(spotId, reg)
+    const keep = spotId === reg.spot_id ? reg.places : 1
+    return Math.max(1, keep, Math.min(4, left ?? 4))
+  }
+
   // Spots this person is already on (other than the registration being edited).
   function takenSpotIds(reg: ManageRegistration): Set<string> {
     return new Set(view.registrations.filter((r) => r.id !== reg.id && r.spot_id).map((r) => r.spot_id!))
@@ -153,8 +163,7 @@ export default function ManageSignup({ token, initialView }: { token: string; in
       setNameError({ text: 'Please enter your name.', seq: next() })
       return
     }
-    const left = placesLeftFor(form.spotId, reg)
-    const max = Math.max(1, Math.min(4, left ?? 4))
+    const max = maxPlacesFor(form.spotId, reg)
     const places = Math.min(form.places, max)
 
     startTransition(async () => {
@@ -257,7 +266,7 @@ export default function ManageSignup({ token, initialView }: { token: string; in
   function editForm(reg: ManageRegistration) {
     if (!form) return null
     const left = placesLeftFor(form.spotId, reg)
-    const max = Math.max(1, Math.min(4, left ?? 4))
+    const max = maxPlacesFor(form.spotId, reg)
     const places = Math.min(form.places, max)
     const taken = takenSpotIds(reg)
     const set = <K extends keyof EditForm>(k: K, v: EditForm[K]) => {
@@ -304,7 +313,11 @@ export default function ManageSignup({ token, initialView }: { token: string; in
               <option key={n} value={n}>{n === 1 ? 'Just me' : `${n} people`}</option>
             ))}
           </select>
-          {left != null && left < 4 && (
+          {left != null && form.spotId === reg.spot_id && left <= reg.places && left < 4 ? (
+            <span className="vsu-help">
+              {reg.places === 1 ? 'No more places available.' : `No more places available — you can keep ${reg.places} or choose fewer.`}
+            </span>
+          ) : left != null && left < 4 && (
             <span className="vsu-help">{left <= 1 ? 'Only 1 place available.' : `${left} places available.`}</span>
           )}
         </label>

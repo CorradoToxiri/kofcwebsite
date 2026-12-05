@@ -75,15 +75,16 @@ export async function sendVolunteerEmail(opts: {
 
 type Coordinator = { id: string; email: string }
 
-async function tickedCoordinators(signupId: string): Promise<Coordinator[]> {
+export async function tickedCoordinators(signupId: string): Promise<Coordinator[]> {
   const { data, error } = await createSupabaseServiceClient()
     .from('signup_coordinators')
-    .select('coordinator_id, coordinators(email)')
+    .select('coordinator_id, coordinators(email, hidden)')
     .eq('signup_id', signupId)
   if (error) throw new Error(`signup_coordinators read failed: ${error.message}`)
+  // Hidden coordinators never get alerts or reports (034).
   return (data ?? []).flatMap((row) => {
-    const c = row.coordinators as unknown as { email: string } | null
-    return c?.email ? [{ id: row.coordinator_id as string, email: c.email }] : []
+    const c = row.coordinators as unknown as { email: string; hidden: boolean } | null
+    return c?.email && !c.hidden ? [{ id: row.coordinator_id as string, email: c.email }] : []
   })
 }
 

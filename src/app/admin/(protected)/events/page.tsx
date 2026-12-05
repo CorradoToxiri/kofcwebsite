@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import type { Event } from '@/lib/supabase/types'
 import EventsTable from './_components/EventsTable'
+import { countPlaces } from '@/lib/signups/counts'
 
 export const metadata = { title: 'Events · Admin' }
 
@@ -28,6 +29,17 @@ async function getEvents(): Promise<Event[]> {
   return all
 }
 
+// People signed up per event (places, spec §1), for the "Sign-up · 12" tag.
+async function getSignupCounts(): Promise<Record<string, number>> {
+  const supabase = await createSupabaseServerClient()
+  const { data } = await supabase.from('signups').select('event_id, signup_registrations(places)')
+  const out: Record<string, number> = {}
+  for (const s of (data ?? []) as { event_id: string; signup_registrations: { places: number }[] }[]) {
+    out[s.event_id] = countPlaces(s.signup_registrations)
+  }
+  return out
+}
+
 const SUCCESS_MESSAGE: Record<string, string> = {
   created: 'Event created.',
   updated: 'Event updated.',
@@ -40,7 +52,7 @@ export default async function AdminEventsPage({
 }: {
   searchParams: Promise<{ success?: string }>
 }) {
-  const [events, { success }] = await Promise.all([getEvents(), searchParams])
+  const [events, signupCounts, { success }] = await Promise.all([getEvents(), getSignupCounts(), searchParams])
   const successMessage = success ? SUCCESS_MESSAGE[success] : null
 
   return (
@@ -59,7 +71,7 @@ export default async function AdminEventsPage({
         <div className="evp-success" role="status">{successMessage}</div>
       )}
 
-      <EventsTable events={events} />
+      <EventsTable events={events} signupCounts={signupCounts} />
 
       <style>{`
         .evp-head { display: flex; align-items: flex-start; justify-content: space-between;

@@ -77,6 +77,7 @@ export type Volunteer = {
   full_name: string
   email: string | null
   phone: string | null
+  hidden: boolean                  // greyed in the directory, left out of the add-volunteer search (034)
   created_at: string
   updated_at: string
 }
@@ -99,6 +100,7 @@ export type Coordinator = {
   id: string
   full_name: string
   email: string
+  hidden: boolean                  // out of all lists, no alerts/reports, not copied (034)
   created_at: string
 }
 
@@ -251,7 +253,7 @@ export type SignupManageToken = {
 
 export type EmailType =
   | 'confirmation' | 'updated' | 'manage_link' | 'coordinator_alert' | 'test'
-  | 'event_cancelled' | 'event_rescheduled'
+  | 'event_cancelled' | 'event_rescheduled' | 'reminder' | 'report'
 
 export type EmailLog = {
   id: string
@@ -380,3 +382,36 @@ export type UpdatePhoneResult =
 export type RequestManageLinkResult =
   | { status: 'ok'; token: string; signup_id: string; volunteer_id: string }
   | { status: 'rate_limited' | 'invalid_email' | 'none' | 'no_email' | 'not_found' }
+
+// ── Admin volunteer tools (034) ──────────────────────────────────────────────
+
+export type AdminInputProblem =
+  | { status: 'invalid'; field: 'name' | 'places' | 'other_names' | 'note'; message: string }
+  | { status: 'invalid_email'; field: 'email' }
+  | { status: 'invalid_phone'; field: 'phone' }
+
+export type OverCapacity = { status: 'over_capacity'; capacity: number; filled: number; after: number; spot_id: string | null }
+
+export type AdminAddResult =
+  | { status: 'ok'; registration_id: string; volunteer_id: string; matched: 'email' | 'phone' | 'new' }
+  | { status: 'forbidden' | 'not_found' | 'spot_required' | 'already_registered' }
+  | { status: 'possible_duplicate_name'; name: string }
+  | OverCapacity
+  | AdminInputProblem
+
+export type AdminUpdateResult =
+  | { status: 'ok'; registration_id: string; volunteer_id: string }
+  | { status: 'forbidden' | 'not_found' | 'spot_required' | 'already_registered' | 'email_taken' }
+  | { status: 'possible_duplicate_name'; name: string }
+  | OverCapacity
+  | AdminInputProblem
+
+export type AdminRemoveResult = { status: 'ok' | 'forbidden' | 'not_found' }
+
+export type AdminVolunteerUpdateResult =
+  | { status: 'ok' | 'forbidden' | 'not_found' | 'email_taken' }
+  | AdminInputProblem
+
+export type VolunteerSearchHit = { id: string; full_name: string; email: string | null; phone: string | null }
+
+export type CoordinatorHiddenResult = { status: 'ok'; unticked: number } | { status: 'forbidden' | 'not_found' }

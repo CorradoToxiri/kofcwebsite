@@ -3,14 +3,14 @@ import { createSupabaseServiceClient } from '@/lib/supabase/service'
 import type { CreateTokenResult, ManageView } from '@/lib/supabase/types'
 import { dailyEmailLimit, emailsLeftToday, sendEmail } from './send'
 import { manageUrl, publicSignupUrl } from './siteUrl'
-import { eventCancelledEmail, eventRescheduledEmail } from './templates'
+import { eventCancelledEmail, eventRescheduledEmail, reminderEmail } from './templates'
 
 // Admin notices to everyone signed up for an event (spec §7): "has been
 // cancelled" (sent before the event is deleted) and "has a new date/time"
 // (sent after the event is saved and its spots moved). One email per person,
 // listing all of their spots, to the volunteer record's email.
 
-export type NoticeKind = 'cancelled' | 'rescheduled'
+export type NoticeKind = 'cancelled' | 'rescheduled' | 'reminder'
 
 type Person = { volunteerId: string; email: string | null }
 
@@ -106,15 +106,14 @@ export async function sendEventNotices(opts: {
         if (t.error) throw new Error(`create_manage_token failed: ${t.error.message}`)
         const tok = t.data as CreateTokenResult
         if (tok.status !== 'ok') throw new Error(`create_manage_token: ${tok.status}`)
-        email = eventRescheduledEmail(
-          view,
-          { manage: manageUrl(tok.token), publicPage: publicSignupUrl(view.event.slug) },
-          message,
-        )
+        const links = { manage: manageUrl(tok.token), publicPage: publicSignupUrl(view.event.slug) }
+        email = opts.kind === 'reminder'
+          ? reminderEmail(view, links, message)
+          : eventRescheduledEmail(view, links, message)
       }
 
       const r = await sendEmail({
-        type: opts.kind === 'cancelled' ? 'event_cancelled' : 'event_rescheduled',
+        type: opts.kind === 'cancelled' ? 'event_cancelled' : opts.kind === 'reminder' ? 'reminder' : 'event_rescheduled',
         to: person.email,
         ...email,
         idempotencyKey: `event_${opts.kind}:${opts.actionId}:${person.volunteerId}`,
@@ -136,4 +135,27 @@ export async function sendEventNotices(opts: {
     }),
   )
   return { sent, failed }
+}
+
+// "Send reminder" (spec §9). One reusable entry point, so a future scheduler
+// can call it too: one email per person with an email on file, listing all
+// their spots, then records reminder_sent_at.
+export async function sendSignupReminders(
+  signupId: string,
+  opts: { message?: string | null; actionId: string },
+): Promise<NoticeResult & { ok: boolean }> {
+  const service = createSupabaseServiceClient()
+  const { data, error } = await service.from('signups').select('event_id').eq('id', signupId).maybeSingle()
+  if (error || !data) return { ok: false, sent: 0, failed: [] }
+  const r = await sendEventNotices({
+    kind: 'reminder',
+    eventId: data.event_id as string,
+    message: opts.message ?? null,
+    actionId: opts.actionId,
+  })
+  if (r.sent > 0) {
+    const u = await service.from('signups').update({ reminder_sent_at: new Date().toISOString() }).eq('id', signupId)
+    if (u.error) console.error('reminder_sent_at update failed', u.error.message)
+  }
+  return { ok: true, ...r }
 }

@@ -219,7 +219,7 @@ export default function SignupEditor(props: Props) {
   }
 
   function finishWith(done: 'saved' | 'copied') {
-    router.replace(`/admin/events/${props.eventId}/signup?done=${done}`)
+    router.replace(`/admin/events/${props.eventId}/signup?tab=setup&done=${done}`)
     router.refresh()
   }
 
@@ -353,7 +353,7 @@ export default function SignupEditor(props: Props) {
       setMessage({
         kind: 'error',
         text: error?.code === '23505'
-          ? 'A coordinator with that email already exists. Reload the page to see them.'
+          ? 'A coordinator with that email already exists. If they’re not listed here, they may be hidden — unhide them on the Coordinators screen.'
           : "Couldn't add the coordinator. Please try again.",
       })
       return

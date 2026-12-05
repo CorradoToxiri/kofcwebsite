@@ -1,6 +1,6 @@
 # kofcwebsite — Volunteer Sign-up System: Spec
 
-**Status:** v1.11 — 4 Dec 2026. Source of truth for all build prompts (031+).
+**Status:** v1.14 — 5 Dec 2026. Source of truth for all build prompts (031+).
 **Goal:** Replace SignUp.com for council volunteer events with a built-in, mobile-first sign-up system on kofc6033.org.
 **Principle:** A subset of SignUp.com, not a clone. Simplest possible flow for volunteers (many are older and on phones); admin work stays in the existing admin portal.
 
@@ -121,18 +121,26 @@ Email types:
 
 ## 8. Coordinators
 
-- One **global coordinator list** (name + email). No separate settings screen — managed inline in the report dialog.
+- One **global coordinator list** (name + email), managed on the **Coordinators** admin screen and inline in the report dialog.
 - Each sign-up has its own **ticked subset** of coordinators, editable on both the sign-up setup screen and the report dialog (same data). Copied with the sign-up.
-- Report dialog: checkbox per coordinator · "+ Add recipient" (adds to global list and ticks it) · red ✕ removes from global list with confirmation "removes them for all events".
+- Report dialog: checkbox per coordinator · "+ Add recipient" (adds to global list and ticks it) · Hide (hidden coordinators leave all lists; no delete here).
 - If no coordinators are ticked, admin page shows a warning: cancellation and note alerts won't be sent.
 
 ## 9. Admin: sign-up management (per event)
 
 - Sign-up setup: mode selector, volunteer instructions, spots (add/edit/delete/reorder, date/time pickers), coordinators, copy-from.
 - Registrations list: grouped by spot; add / edit / remove volunteers; each registration's note visible (and editable by admins).
-- Adding a volunteer: type-ahead search of the volunteers directory (fills name, email, phone) **or** manual entry.
+- Adding a volunteer: type-ahead search of the volunteers directory (fills name, email, phone) **or** manual entry. Contact requirements only warn; capacity limits warn with "Add anyway?" (admin override); same email on the same spot is refused, same name warns. Optional "Email a confirmation to the volunteer" (default on when an email is on file).
+- Admin edit (spot, people, other names, note, name, the volunteer's email/phone — email refused if it belongs to another volunteer) and remove: no emails, no alerts.
+- Per-event "Emails sent" history from `email_log`.
+- Events list shows the people count next to the Sign-up tag.
+
+**Admin sidebar screens (034):**
+- **Volunteers** — searchable directory (name, email, phone, # sign-ups, last sign-up), edit contact details, their sign-up history; **Hidden** flag (greyed, hidden from the add-volunteer search; un-hidden automatically when they sign up again). Delete only for records with no sign-ups.
+- **Sign-ups** — overview of upcoming built-in sign-ups: date, people, deadline, coordinators ticked, per-spot fill (needs people / full).
+- **Coordinators** — the global list: add, edit, **Hidden** flag; delete only if never ticked on any sign-up (FK `signup_coordinators.coordinator_id` is `restrict`, keeping history — changed in 034). The report dialog offers Hide, not delete.
 - Admin changes never trigger cancellation or note alerts.
-- **Send reminder**: confirmation dialog "Send reminder to N volunteers? (M have no email)". Records and shows last-sent time. The future scheduler calls the same function and skips events already reminded.
+- **Send reminder**: confirmation dialog "Send reminder to N volunteers? (M have no email)", optional admin message, daily-limit warning. One email per person: event details, all their spots, instructions, message, manage link, sign-up page link. Records and shows last-sent time. The future scheduler calls the same function and skips events already reminded.
 - **Send report**: dialog per §8. Content: event details; per spot: name, places, other names, email, phone, note (blank shown as "—"), totals ("12 of 15 places filled"). HTML body + CSV attachment. Shows last-sent time.
 
 ## 10. Coordinator alerts (cancellations and notes)
@@ -173,7 +181,7 @@ Waitlist · SMS · volunteer accounts · CAPTCHA · reusable spot templates · p
    Original scope: — tables, RLS; event mode selector; sign-up screen (spots, coordinators ticking, copy-from with date shift); "Also copy sign-up" on duplicate; "Include sign-ups" on Generate Calendar. No public page, no email.
 2. **Public sign-up page** (032 + 032b + 032c, Sonnet) — done. atomic capacity function, mobile flow, deadline checks, honeypot + rate limit, duplicate-email check; calendar "Sign up" button routes by mode.
 3. **Email + self-service** (033 + 033b, Opus) — done. Resend mail module, confirmation email, edit link, lost-link form, edit/cancel page, cancellation + note alerts.
-4. **Admin volunteer tools** (034, Sonnet) — registrations list, add/edit/remove with directory search, Send reminder, Send report dialog (coordinator management, CSV).
+4. **Admin volunteer tools** (034, Sonnet) — in progress. registrations list, add/edit/remove with directory search, Send reminder, Send report dialog (coordinator management, CSV).
 5. **One-time import** (035, SQL prepared in chat, no Claude Code) — from SignUp.com exports (any time after 1).
 6. *(Later)* Scheduled reminders.
 
