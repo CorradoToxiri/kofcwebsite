@@ -452,6 +452,7 @@ function HistorySection({ settings }: { settings: SiteSettingsMap }) {
                   width={220}
                   height={220}
                   style={{ objectFit: 'contain' }}
+                  unoptimized
                 />
               </div>
               <div className="photo-caption">Original charter signed by Supreme Knight John W. McDevitt // council archive · framed in hall</div>

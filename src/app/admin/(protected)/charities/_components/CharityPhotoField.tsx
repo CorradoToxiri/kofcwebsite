@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { createSupabaseBrowserClient } from '@/lib/supabase/client'
+import { withImageVersion } from '@/lib/utils/imageVersion'
 
 const BUCKET = 'public-photos'
 const ALLOWED_EXTENSIONS = ['jpg', 'jpeg', 'png']
@@ -25,11 +26,9 @@ export default function CharityPhotoField({ value, onChange }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), [])
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
-  // Set right after a fresh upload so the preview bypasses the CDN cache for
-  // this session; not persisted onto the stored photo_url.
-  const [cacheBust, setCacheBust] = useState<number | null>(null)
 
-  const previewSrc = value ? (cacheBust ? `${value}?v=${cacheBust}` : value) : null
+  // The stored URL carries its own ?v= version (see withImageVersion).
+  const previewSrc = value
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -60,12 +59,10 @@ export default function CharityPhotoField({ value, onChange }: Props) {
     }
 
     const { data } = supabase.storage.from(BUCKET).getPublicUrl(finalName)
-    setCacheBust(Date.now())
-    onChange(data.publicUrl)
+    onChange(withImageVersion(data.publicUrl, Date.now()))
   }
 
   function removePhoto() {
-    setCacheBust(null)
     setUploadError(null)
     onChange(null)
   }

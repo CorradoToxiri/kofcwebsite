@@ -170,6 +170,7 @@ function RegPanel({ heading, body, buttonLabel, buttonHref, qrSrc, qrAlt, qrCapt
           width={180}
           height={180}
           style={{ display: 'block' }}
+          unoptimized
         />
         <p className="go-qr-caption">{qrCaption}</p>
       </div>
@@ -199,6 +200,7 @@ function OnlinePaymentSection() {
                 width={345}
                 height={420}
                 style={{ borderRadius: '4px', maxWidth: '260px', width: '100%', height: 'auto' }}
+                unoptimized
               />
             </div>
             <p className="go-pay-handle">kofc6033@churchofpresentation.org</p>
@@ -220,6 +222,7 @@ function OnlinePaymentSection() {
                 width={345}
                 height={420}
                 style={{ borderRadius: '4px', maxWidth: '260px', width: '100%', height: 'auto' }}
+                unoptimized
               />
             </div>
             <p className="go-reg-panel-body">

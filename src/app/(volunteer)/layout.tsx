@@ -11,7 +11,7 @@ export default function VolunteerLayout({ children }: { children: React.ReactNod
     <div className="vlay">
       <header className="vlay-bar">
         <div className="vlay-brand">
-          <Image src="/kofc-emblem-reversed.png" alt="" width={34} height={34} priority className="vlay-logo" />
+          <Image src="/kofc-emblem-reversed.png" alt="" width={34} height={34} priority unoptimized className="vlay-logo" />
           <span className="vlay-name">Knights of Columbus · Council 6033</span>
         </div>
         <CloseButton />

@@ -56,6 +56,7 @@ export default function Header() {
               height={62}
               style={{ flexShrink: 0 }}
               priority
+              unoptimized
             />
             <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.05 }}>
               <span style={{ fontFamily: 'var(--font-serif)', fontSize: '13px', letterSpacing: '0.18em', textTransform: 'uppercase', color: '#F7C04A', fontWeight: 600 }}>

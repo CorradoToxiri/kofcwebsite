@@ -112,7 +112,7 @@ function ParishAnchor() {
                 alt="Church of the Presentation"
                 fill
                 style={{ objectFit: 'cover' }}
-                sizes="(max-width: 900px) 100vw, 50vw"
+                sizes="(max-width: 880px) 100vw, (max-width: 1240px) 50vw, 600px"
               />
             </a>
           </div>
@@ -237,7 +237,7 @@ function CharityCard({ charity: c }: { charity: Charity }) {
             alt={c.name}
             fill
             style={{ objectFit: 'cover' }}
-            sizes="(max-width: 600px) 100vw, (max-width: 960px) 50vw, 33vw"
+            sizes="(max-width: 700px) 100vw, (max-width: 1050px) 50vw, 400px"
           />
         </div>
       )}

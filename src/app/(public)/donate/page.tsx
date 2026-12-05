@@ -155,6 +155,7 @@ function PaymentMethodsSection() {
                 width={345}
                 height={420}
                 style={{ borderRadius: '4px', maxWidth: '260px', width: '100%', height: 'auto' }}
+                unoptimized
               />
             </div>
             <p className="don-venmo-handle">kofc6033@churchofpresentation.org</p>

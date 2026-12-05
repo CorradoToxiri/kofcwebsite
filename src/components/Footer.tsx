@@ -22,6 +22,7 @@ export default function Footer() {
               alt="Knights of Columbus"
               width={200}
               height={93}
+              unoptimized
             />
             <p style={{ margin: 0, color: '#F7C04A', fontFamily: 'var(--font-serif)', fontSize: '18px', fontWeight: 600, marginTop: '4px' }}>
               Presentation Council #6033

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { createSupabaseBrowserClient } from '@/lib/supabase/client'
+import { withImageVersion } from '@/lib/utils/imageVersion'
 
 const BUCKET = 'public-photos'
 const ALLOWED_EXTENSIONS = ['jpg', 'jpeg', 'png']
@@ -18,6 +19,8 @@ function normalizeFilename(filename: string): string {
   return underscored.startsWith('Head_') ? underscored : `Head_${underscored}`
 }
 
+type PickerFile = { name: string; changedAt: string | null }
+
 type Props = {
   value: string | null
   onChange: (url: string | null) => void
@@ -27,16 +30,14 @@ export default function PhotoField({ value, onChange }: Props) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), [])
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
-  // Set right after a fresh upload so the preview bypasses the CDN cache for
-  // this session; not persisted onto the stored photo_url.
-  const [cacheBust, setCacheBust] = useState<number | null>(null)
 
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [pickerFiles, setPickerFiles] = useState<string[] | null>(null)
+  const [pickerFiles, setPickerFiles] = useState<PickerFile[] | null>(null)
   const [pickerLoading, setPickerLoading] = useState(false)
   const [pickerError, setPickerError] = useState<string | null>(null)
 
-  const previewSrc = value ? (cacheBust ? `${value}?v=${cacheBust}` : value) : null
+  // The stored URL carries its own ?v= version (see withImageVersion).
+  const previewSrc = value
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -67,9 +68,8 @@ export default function PhotoField({ value, onChange }: Props) {
     }
 
     const { data } = supabase.storage.from(BUCKET).getPublicUrl(finalName)
-    setCacheBust(Date.now())
     setPickerFiles(null)
-    onChange(data.publicUrl)
+    onChange(withImageVersion(data.publicUrl, Date.now()))
   }
 
   async function togglePicker() {
@@ -87,19 +87,24 @@ export default function PhotoField({ value, onChange }: Props) {
       setPickerError("Couldn't load existing photos. Please try again.")
       return
     }
-    setPickerFiles((data ?? []).map((f) => f.name).filter((name) => name.startsWith('Head_')))
+    setPickerFiles(
+      (data ?? [])
+        .filter((f) => f.name.startsWith('Head_'))
+        .map((f) => ({ name: f.name, changedAt: f.updated_at ?? f.created_at ?? null })),
+    )
   }
 
-  function pickFile(name: string) {
-    const { data } = supabase.storage.from(BUCKET).getPublicUrl(name)
-    setCacheBust(null)
+  // Versioned by the file's last change in storage, so a file that was
+  // overwritten since it was last shown appears fresh.
+  function pickFile(file: PickerFile) {
+    const { data } = supabase.storage.from(BUCKET).getPublicUrl(file.name)
+    const changed = file.changedAt ? Date.parse(file.changedAt) : NaN
     setUploadError(null)
-    onChange(data.publicUrl)
+    onChange(Number.isNaN(changed) ? data.publicUrl : withImageVersion(data.publicUrl, changed))
     setPickerOpen(false)
   }
 
   function removePhoto() {
-    setCacheBust(null)
     setUploadError(null)
     onChange(null)
   }
@@ -145,10 +150,10 @@ export default function PhotoField({ value, onChange }: Props) {
           )}
           {!pickerLoading && pickerFiles && pickerFiles.length > 0 && (
             <ul className="pf-picker-list">
-              {pickerFiles.map((name) => (
-                <li key={name}>
-                  <button type="button" className="pf-picker-item" onClick={() => pickFile(name)}>
-                    {name}
+              {pickerFiles.map((file) => (
+                <li key={file.name}>
+                  <button type="button" className="pf-picker-item" onClick={() => pickFile(file)}>
+                    {file.name}
                   </button>
                 </li>
               ))}

@@ -172,7 +172,7 @@ function FeaturedCard({ officer: o, columBianYear }: { officer: Officer; columBi
             alt={o.full_name}
             fill
             style={{ objectFit: 'cover' }}
-            sizes="240px"
+            sizes="(max-width: 560px) 100vw, 240px"
           />
         ) : (
           <div className="off-ph">
@@ -338,7 +338,7 @@ function OfficerCard({ officer: o, columBianYear }: { officer: Officer; columBia
             alt={o.full_name}
             fill
             style={{ objectFit: 'cover' }}
-            sizes="(max-width: 560px) 100vw, (max-width: 980px) 50vw, 33vw"
+            sizes="(max-width: 480px) 100vw, (max-width: 980px) 50vw, 300px"
           />
         ) : (
           <div className="off-ph"><div className="off-monogram">{initials(o.full_name)}</div></div>

@@ -22,6 +22,7 @@ export default function AuthShell({
             width={48}
             height={48}
             priority
+            unoptimized
           />
           <div className="auth-brand-text">
             <span className="auth-brand-council">Presentation Council #6033</span>

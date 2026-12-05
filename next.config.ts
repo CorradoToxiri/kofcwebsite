@@ -28,12 +28,28 @@ const nextConfig: NextConfig = {
       },
     ]
   },
+  // Image optimization (Vercel Hobby: 5,000 transformations / month). Every
+  // source image × width × format × quality is one transformation, so:
   images: {
+    // Few widths: what the layouts actually need, up to 1920 for full-width
+    // banners. Was 15 widths (Next defaults).
+    deviceSizes: [640, 828, 1080, 1280, 1920],
+    imageSizes: [384],
+    // One format and one quality -> one variant per width.
+    formats: ['image/webp'],
+    qualities: [75],
+    // Keep optimized images for 31 days. Admin uploads overwrite files by
+    // name, so their stored URLs carry a ?v= version (lib/utils/imageVersion).
+    minimumCacheTTL: 2678400,
     remotePatterns: [
-      // Supabase Storage (all projects under supabase.co)
-      new URL('https://*.supabase.co/storage/v1/object/public/**'),
-      // uknight.org — officer headshots (Phase 1A interim source)
-      new URL('https://uknight.org/**'),
+      // Our own Supabase project's public photos only (was any *.supabase.co
+      // project, plus uknight.org, which no image uses any more). No `search`
+      // restriction: admin-uploaded photo URLs end in ?v=<version>.
+      {
+        protocol: 'https',
+        hostname: 'vsmwjkqqoqatkoalslci.supabase.co',
+        pathname: '/storage/v1/object/public/public-photos/**',
+      },
     ],
   },
 }
