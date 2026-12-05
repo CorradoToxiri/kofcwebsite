@@ -14,3 +14,12 @@ export async function clientRateKey(): Promise<string | null> {
   if (!ip || !secret) return null
   return createHmac('sha256', secret).update(`rate:${ip}`).digest('hex')
 }
+
+// Per-email limiter key ("Lost your link?"): a keyed hash of the normalized
+// address, so the rate-limit table never holds email addresses.
+export function emailRateKey(email: string): string | null {
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY
+  const normalized = email.trim().toLowerCase()
+  if (!secret || !normalized) return null
+  return createHmac('sha256', secret).update(`email:${normalized}`).digest('hex')
+}

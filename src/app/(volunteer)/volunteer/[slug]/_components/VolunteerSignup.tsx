@@ -8,6 +8,10 @@ import { filledLabel, peopleLabel } from '@/lib/signups/counts'
 import { formatEventWhen, formatSpotWhen } from '@/lib/signups/format'
 import { isFullPhone } from '@/lib/utils/phone'
 import { joinSignup, type JoinResult } from '../actions'
+import TextField from '../../../_components/TextField'
+import VsuStyles from '../../../_components/VsuStyles'
+import LostLinkForm, { JUNK_HINT, lostLinkSentText } from '../../../_components/LostLinkForm'
+import { requestLostLink } from '../../../_actions/lostLink'
 
 // One "group" people can join: a spot, or the whole event when there are no spots.
 type Group = {
@@ -23,7 +27,8 @@ type Group = {
 type View =
   | { kind: 'list' }
   | { kind: 'form'; groupKey: string }
-  | { kind: 'done'; group: Group; places: number }
+  | { kind: 'done'; group: Group; places: number; email: string }
+  | { kind: 'lost' }
 
 type FormState = {
   name: string
@@ -62,14 +67,23 @@ function looksLikeEmail(v: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)
 }
 
-export default function VolunteerSignup({ data }: { data: PublicSignup }) {
+// Name, email and phone from the person's manage link ("Sign up for another
+// spot"), looked up server-side from the token. Editable like any input.
+export type Prefill = { name: string; email: string; phone: string }
+
+export default function VolunteerSignup({ data, prefill: prefillProp = null }: { data: PublicSignup; prefill?: Prefill | null }) {
   const router = useRouter()
+  // Kept from the first render: the token is removed from the address bar
+  // below, so later refreshes render without it.
+  const [blankForm] = useState<FormState>(() => (prefillProp ? { ...EMPTY_FORM, ...prefillProp } : EMPTY_FORM))
   const [view, setView] = useState<View>({ kind: 'list' })
-  const [form, setForm] = useState<FormState>(EMPTY_FORM)
+  const [form, setForm] = useState<FormState>(blankForm)
   // Form-level error (shown above the Sign up button). `seq` changes on every
   // new error, so the same message shown twice still scrolls and focuses.
   // `dupName` set = the same-name question (Back / Sign up anyway).
-  const [error, setError] = useState<{ text: string; seq: number; dupName?: string } | null>(null)
+  // `already` = same email on this spot: offers "Email me my link".
+  const [error, setError] = useState<{ text: string; seq: number; dupName?: string; already?: boolean } | null>(null)
+  const [linkSent, setLinkSent] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [focusField, setFocusField] = useState<{ key: FieldKey; seq: number } | null>(null)
   const [pending, startTransition] = useTransition()
@@ -82,6 +96,16 @@ export default function VolunteerSignup({ data }: { data: PublicSignup }) {
   const wholeEvent = Boolean(data.whole_event)
   const emailRequired = signup.email_required
   const phoneRequired = signup.phone_required
+
+  // A manage token in the URL (?t=…) is only needed for this first render:
+  // take it out of the address bar so it isn't bookmarked or shared along
+  // with the page.
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    if (!url.searchParams.has('t')) return
+    url.searchParams.delete('t')
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+  }, [])
 
   // Each view change starts at the top of the page (small phone screens).
   useEffect(() => {
@@ -105,9 +129,25 @@ export default function VolunteerSignup({ data }: { data: PublicSignup }) {
   }, [focusField])
 
   const errorSeq = useRef(0)
-  function showError(text: string, dupName?: string) {
+  function showError(text: string, dupName?: string, already?: boolean) {
     errorSeq.current += 1
-    setError({ text, seq: errorSeq.current, dupName })
+    setLinkSent(false)
+    setError({ text, seq: errorSeq.current, dupName, already })
+  }
+
+  // "Email me my link" after already_registered: the lost-link send for the
+  // email just typed (same limits, same generic answer).
+  function emailMyLink() {
+    if (pending) return
+    const email = form.email
+    startTransition(async () => {
+      try {
+        await requestLostLink({ slug: event.slug, email, website: form.website })
+      } catch {
+        // Same answer whatever happened.
+      }
+      setLinkSent(true)
+    })
   }
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
@@ -118,6 +158,8 @@ export default function VolunteerSignup({ data }: { data: PublicSignup }) {
     if (key === 'name' || key === 'email' || key === 'phone') {
       setFieldErrors((fe) => (fe[key as FieldKey] ? { ...fe, [key]: undefined } : fe))
     }
+    // A different email or spot makes "Email me my link" stale.
+    if (key === 'email') setError((e) => (e?.already ? null : e))
   }
 
   // Client-side checks mirror register_for_signup.
@@ -148,6 +190,7 @@ export default function VolunteerSignup({ data }: { data: PublicSignup }) {
 
   function backToList() {
     setError(null)
+    setLinkSent(false)
     setFieldErrors({})
     setView({ kind: 'list' })
   }
@@ -230,13 +273,17 @@ export default function VolunteerSignup({ data }: { data: PublicSignup }) {
       }
 
       if (result.status === 'ok') {
-        setView({ kind: 'done', group, places })
-        setForm(EMPTY_FORM)
+        setView({ kind: 'done', group, places, email: form.email.trim() })
+        setForm(blankForm)
         setFieldErrors({})
         router.refresh() // live counts/names when they go back
         return
       }
-      showError(messageFor(result), result.status === 'possible_duplicate_name' ? result.name : undefined)
+      showError(
+        messageFor(result),
+        result.status === 'possible_duplicate_name' ? result.name : undefined,
+        result.status === 'already_registered',
+      )
       if (result.status === 'not_enough_places') {
         set('places', Math.max(1, Math.min(form.places, result.places_left)))
       }
@@ -282,12 +329,33 @@ export default function VolunteerSignup({ data }: { data: PublicSignup }) {
             <dt>People</dt>
             <dd>{peopleLabel(view.places)}</dd>
           </dl>
-          <p className="vsu-done-note">To change or cancel, please contact the organizer.</p>
+          <p className="vsu-done-msg">
+            {view.email
+              ? `We've emailed a confirmation to ${view.email}, with a link to change or cancel.`
+              : "If we have an email address on file for you, we'll send a confirmation there."}
+          </p>
+          <p className="vsu-done-hint">{JUNK_HINT}</p>
           <button type="button" className="vsu-btn vsu-btn-secondary" onClick={backToList}>
             Back to the sign-up page
           </button>
         </div>
-        <Styles />
+        <VsuStyles />
+      </div>
+    )
+  }
+
+  // ── Lost your link? ──────────────────────────────────────────────────────
+  if (view.kind === 'lost') {
+    return (
+      <div className="vsu" ref={topRef}>
+        <button type="button" className="vsu-back" onClick={backToList}>← Back</button>
+        {header}
+        <LostLinkForm
+          slug={event.slug}
+          heading="Change or cancel your sign-up"
+          intro="Enter the email you signed up with and we'll email you a link to change or cancel."
+        />
+        <VsuStyles />
       </div>
     )
   }
@@ -380,6 +448,18 @@ export default function VolunteerSignup({ data }: { data: PublicSignup }) {
               className={error.dupName ? 'vsu-error vsu-dup' : 'vsu-error'}
             >
               <p className="vsu-dup-text">{error.text}</p>
+              {error.already && (
+                linkSent ? (
+                  <div className="vsu-ok" role="status" style={{ margin: '12px 0 0' }}>
+                    <p>{lostLinkSentText(event.slug)}</p>
+                    <p>{JUNK_HINT}</p>
+                  </div>
+                ) : (
+                  <button type="button" className="vsu-btn vsu-btn-secondary" onClick={emailMyLink} disabled={pending}>
+                    {pending ? 'Sending…' : 'Email me my link'}
+                  </button>
+                )
+              )}
               {error.dupName && (
                 <div className="vsu-dup-btns">
                   <button type="button" className="vsu-btn vsu-btn-secondary" onClick={backToList} disabled={pending}>
@@ -399,7 +479,7 @@ export default function VolunteerSignup({ data }: { data: PublicSignup }) {
             </button>
           )}
         </form>
-        <Styles />
+        <VsuStyles />
       </div>
     )
   }
@@ -452,141 +532,12 @@ export default function VolunteerSignup({ data }: { data: PublicSignup }) {
           )
         })}
       </ul>
-      <Styles />
+      <p className="vsu-already">
+        <button type="button" className="vsu-link" onClick={() => { backToList(); setView({ kind: 'lost' }) }}>
+          Already signed up? Change or cancel
+        </button>
+      </p>
+      <VsuStyles />
     </div>
-  )
-}
-
-// One labelled text input: "(optional)" / "(required) *", a help line, and
-// its error message underneath (linked with aria-describedby).
-function TextField({ id, label, required, help, error, value, onChange, inputProps }: {
-  id: string
-  label: string
-  required: boolean
-  help?: string
-  error?: string
-  value: string
-  onChange: (v: string) => void
-  inputProps: React.InputHTMLAttributes<HTMLInputElement>
-}) {
-  const describedBy = [help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(' ') || undefined
-  return (
-    <div className="vsu-field">
-      <label className="vsu-label" htmlFor={id}>
-        {label}{' '}
-        {required ? (
-          <span className="vsu-req">(required)<span className="vsu-star" aria-hidden="true"> *</span></span>
-        ) : (
-          <span className="vsu-opt">(optional)</span>
-        )}
-      </label>
-      <input
-        {...inputProps}
-        id={id}
-        className={`vsu-input${error ? ' vsu-input-bad' : ''}`}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        required={required}
-        aria-required={required || undefined}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy}
-      />
-      {help && <span id={`${id}-help`} className="vsu-help">{help}</span>}
-      {error && <span id={`${id}-error`} className="vsu-field-error">{error}</span>}
-    </div>
-  )
-}
-
-function Styles() {
-  return (
-    <style>{`
-      .vsu { max-width: 640px; margin: 0 auto; padding: 28px 18px 56px; font-size: 18px;
-        line-height: 1.5; color: var(--color-ink); scroll-margin-top: 0; }
-      .vsu-event { margin-bottom: 18px; }
-      .vsu-title { font-family: var(--font-serif); font-size: 30px; line-height: 1.2; color: var(--color-navy); margin: 0 0 8px; }
-      .vsu-when { font-weight: 700; margin: 0 0 6px; color: var(--color-ink); }
-      .vsu-where { margin: 0; display: flex; flex-direction: column; gap: 2px; color: var(--color-ink-soft); }
-      .vsu-where-name { color: var(--color-ink); font-weight: 600; }
-      .vsu-map { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700;
-        color: var(--color-navy); text-decoration: underline; width: fit-content; }
-      .vsu-desc { margin: 0 0 18px; white-space: pre-line; color: var(--color-ink-soft); }
-      .vsu-instructions { background: var(--color-surface-warm, #FBF6EA); border-left: 4px solid var(--color-gold);
-        border-radius: 8px; padding: 14px 16px; margin: 0 0 22px; }
-      .vsu-instructions-label { display: block; font-size: 13px; font-weight: 700; letter-spacing: .08em;
-        text-transform: uppercase; color: var(--color-gold-dark); margin-bottom: 4px; }
-      .vsu-instructions p { margin: 0; white-space: pre-line; }
-
-      .vsu-closed { background: #F1F2F4; border: 1px solid var(--color-border-strong); border-radius: 10px;
-        padding: 14px 16px; font-weight: 700; margin-bottom: 18px; }
-      .vsu-error { background: #FDECEC; border: 1px solid #F3B9BE; color: #8A1420; border-radius: 10px;
-        padding: 14px 16px; font-weight: 600; margin-bottom: 18px; }
-
-      .vsu-groups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
-      .vsu-card { background: #fff; border: 1px solid var(--color-border); border-radius: 14px;
-        padding: 18px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 8px; }
-      .vsu-card-head { display: flex; flex-direction: column; gap: 2px; }
-      .vsu-card-title { font-family: var(--font-sans); font-size: 20px; font-weight: 700; color: var(--color-navy); margin: 0; }
-      .vsu-card-when { margin: 0; font-weight: 600; color: var(--color-ink-soft); }
-      .vsu-count { margin: 0; font-weight: 700; color: var(--color-ink); }
-      .vsu-names { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-      .vsu-names li { background: var(--color-surface-alt); border-radius: 999px; padding: 3px 12px; font-size: 16px; }
-      .vsu-full { display: inline-flex; align-items: center; justify-content: center; min-height: 48px;
-        border-radius: 10px; background: #F1F2F4; color: var(--color-muted); font-weight: 700; }
-
-      .vsu-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 52px;
-        padding: 0 22px; border-radius: 10px; font-size: 18px; font-weight: 700; cursor: pointer;
-        border: 2px solid transparent; width: 100%; }
-      .vsu-btn-primary { background: var(--color-navy); color: #fff; }
-      .vsu-btn-primary:hover { background: var(--color-navy-dark); }
-      .vsu-btn-primary:disabled { opacity: .65; cursor: wait; }
-      .vsu-btn-secondary { background: #fff; color: var(--color-navy); border-color: var(--color-navy); }
-      .vsu-btn:focus-visible, .vsu-back:focus-visible, .vsu-input:focus { outline: 3px solid var(--color-gold); outline-offset: 2px; }
-
-      .vsu-back { background: none; border: none; font-size: 18px; font-weight: 700; color: var(--color-navy);
-        min-height: 44px; padding: 0; cursor: pointer; margin-bottom: 8px; }
-      .vsu-form { display: flex; flex-direction: column; gap: 18px; }
-      .vsu-joining { background: var(--color-surface-alt); border-radius: 10px; padding: 14px 16px;
-        display: flex; flex-direction: column; gap: 2px; }
-      .vsu-joining-label { font-size: 15px; color: var(--color-muted); }
-      .vsu-joining-when { font-weight: 600; color: var(--color-ink-soft); }
-      .vsu-field { display: flex; flex-direction: column; gap: 6px; }
-      .vsu-label { font-weight: 700; color: var(--color-navy); }
-      .vsu-req, .vsu-opt { font-weight: 400; font-size: 15px; color: var(--color-muted); }
-      .vsu-help { font-size: 15px; color: var(--color-muted); }
-      .vsu-star { color: #C0182B; font-weight: 700; }
-      .vsu-field-error { font-size: 16px; font-weight: 600; color: #8A1420; }
-      .vsu-input-bad { border-color: #C0182B; background: #FFF8F8; }
-      .vsu-error:focus { outline: 3px solid var(--color-gold); outline-offset: 2px; }
-      .vsu-input { font: inherit; font-size: 18px; color: var(--color-ink); min-height: 52px;
-        padding: 10px 14px; border: 1.5px solid var(--color-border-strong); border-radius: 10px;
-        background: #fff; width: 100%; }
-      .vsu-select { appearance: auto; }
-      .vsu-textarea { min-height: 96px; resize: vertical; }
-      .vsu-hp { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
-      .vsu-public-note { margin: 4px 0 0; font-size: 15px; color: var(--color-muted); }
-      .vsu-submit { margin-top: -6px; }
-      .vsu-form .vsu-error { margin: 0; }
-      .vsu-dup-text { margin: 0; }
-      .vsu-dup { background: #FFF6E0; border-color: #F0D58C; color: #5C4300; }
-      .vsu-dup-btns { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
-      @media (min-width: 700px) { .vsu-dup-btns { flex-direction: row; } .vsu-dup-btns .vsu-btn { width: auto; flex: 1; } }
-
-      .vsu-done { text-align: center; padding-top: 12px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
-      .vsu-done-check { width: 64px; height: 64px; border-radius: 50%; background: #E4F5E9; color: #1F7A3D;
-        display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 700; }
-      .vsu-done-title { font-family: var(--font-serif); font-size: 30px; color: var(--color-navy); margin: 0; }
-      .vsu-done-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; text-align: left;
-        background: #fff; border: 1px solid var(--color-border); border-radius: 12px; padding: 16px 18px;
-        margin: 4px 0; width: 100%; }
-      .vsu-done-list dt { color: var(--color-muted); }
-      .vsu-done-list dd { margin: 0; font-weight: 600; }
-      .vsu-done-note { margin: 0; }
-
-      @media (min-width: 700px) {
-        .vsu { padding-top: 44px; }
-        .vsu-title { font-size: 36px; }
-        .vsu-card .vsu-btn, .vsu-full { width: auto; min-width: 160px; align-self: flex-start; }
-      }
-    `}</style>
   )
 }

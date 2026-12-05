@@ -3,11 +3,10 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { createSupabaseBrowserClient } from '@/lib/supabase/client'
 import type { Event } from '@/lib/supabase/types'
 import { EVENT_TYPE_LABEL } from '@/lib/utils/eventTypes'
 import { TZ } from '@/lib/utils/dates'
-import { deleteEventConfirmText } from '@/lib/signups/summary'
+import DeleteEventDialog from './DeleteEventDialog'
 
 type SortKey = 'starts_at' | 'title'
 type SortDir = 'asc' | 'desc'
@@ -22,12 +21,10 @@ function formatStartsAt(iso: string): string {
 
 export default function EventsTable({ events }: { events: Event[] }) {
   const router = useRouter()
-  const supabase = useMemo(() => createSupabaseBrowserClient(), [])
   const [sortKey, setSortKey] = useState<SortKey>('starts_at')
   const [sortDir, setSortDir] = useState<SortDir>('desc')
   const [pageSize, setPageSize] = useState<PageSize>('50')
-  const [deletingId, setDeletingId] = useState<string | null>(null)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<Event | null>(null)
 
   const sorted = useMemo(() => {
     const copy = events.slice()
@@ -56,22 +53,6 @@ export default function EventsTable({ events }: { events: Event[] }) {
     }
   }
 
-  async function handleDelete(ev: Event) {
-    setDeletingId(ev.id)
-    setDeleteError(null)
-    const message = await deleteEventConfirmText(supabase, ev.id, ev.title)
-    if (!window.confirm(message)) {
-      setDeletingId(null)
-      return
-    }
-    const { error } = await supabase.from('events').delete().eq('id', ev.id)
-    setDeletingId(null)
-    if (error) {
-      setDeleteError("Couldn't delete this event. Please try again.")
-      return
-    }
-    router.refresh()
-  }
 
   function sortIndicator(key: SortKey) {
     if (sortKey !== key) return null
@@ -101,7 +82,6 @@ export default function EventsTable({ events }: { events: Event[] }) {
         <span className="evt-count">{visible.length} of {events.length} events</span>
       </div>
 
-      {deleteError && <div className="evt-alert" role="alert">{deleteError}</div>}
 
       <table className="evt-table">
         <thead>
@@ -173,9 +153,9 @@ export default function EventsTable({ events }: { events: Event[] }) {
                   <Link href={`/admin/events/new?duplicateFrom=${ev.id}`} className="evt-action-link">Duplicate</Link>
                   <button
                     type="button" className="evt-action-link evt-action-danger"
-                    onClick={() => handleDelete(ev)} disabled={deletingId === ev.id}
+                    onClick={() => setDeleting(ev)}
                   >
-                    {deletingId === ev.id ? 'Deleting…' : 'Delete'}
+                    Delete
                   </button>
                 </div>
               </td>
@@ -183,6 +163,17 @@ export default function EventsTable({ events }: { events: Event[] }) {
           ))}
         </tbody>
       </table>
+
+      {deleting && (
+        <DeleteEventDialog
+          event={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleting(null)
+            router.refresh()
+          }}
+        />
+      )}
 
       <EventsTableStyles />
     </div>
@@ -207,8 +198,6 @@ function EventsTableStyles() {
         border-radius: 6px; background: #fff; color: var(--color-ink);
       }
       .evt-count { font-size: 13px; color: var(--color-muted); }
-      .evt-alert { background: #FDECEC; border-bottom: 1px solid #F3B9BE; color: #8A1420;
-        padding: 12px 20px; font-size: 14px; }
       .evt-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
       .evt-table th {
         text-align: left; padding: 14px 18px; font-family: var(--font-sans); font-size: 12px;

@@ -10,6 +10,10 @@ import { slugify, withRandomSuffix } from '@/lib/utils/slug'
 import { copySignup } from '@/lib/signups/copySignup'
 import { formatSignupSummary, type SignupSummary } from '@/lib/signups/summary'
 import { volunteersLabel } from '@/lib/signups/counts'
+import { formatEventWhen } from '@/lib/signups/format'
+import type { NoticeCounts } from '@/lib/email/eventNotices'
+import { getNoticeCounts, sendRescheduleNotice } from '../actions'
+import NoticeOption, { type NoticeChoice } from './NoticeOption'
 
 type Props =
   // duplicateHasSignup: the duplicate source has an active built-in sign-up
@@ -20,7 +24,15 @@ type ReschedulePrompt = {
   days: number
   lines: string[] // "Room Setup: Jul 16 → Jul 23"
   goToSignup: boolean
+  notice: boolean // also offer to email the volunteers
 }
+
+// Start changed (time only, or date with no dated spots to move) and people
+// are signed up: offer to email them.
+type NoticePrompt = { goToSignup: boolean; from: string; to: string }
+
+// After saving: some reschedule emails failed.
+type NoticeOutcome = { sent: number; failed: string[]; error: string | null; next: string }
 
 // "07:30" -> "7:30 AM"
 function formatClock(hhmm: string): string {
@@ -120,6 +132,11 @@ export default function EventForm(props: Props) {
   const [saving, setSaving] = useState(false)
   const [copyDuplicateSignup, setCopyDuplicateSignup] = useState(false)
   const [reschedule, setReschedule] = useState<ReschedulePrompt | null>(null)
+  const [noticePrompt, setNoticePrompt] = useState<NoticePrompt | null>(null)
+  const [noticeCounts, setNoticeCounts] = useState<NoticeCounts | null>(null)
+  const [noticeCountsError, setNoticeCountsError] = useState<string | null>(null)
+  const [noticeChoice, setNoticeChoice] = useState<NoticeChoice>({ notify: true, message: '' })
+  const [noticeOutcome, setNoticeOutcome] = useState<NoticeOutcome | null>(null)
 
   const signupSummary = props.mode === 'edit' ? props.signupSummary : null
   const savedMode = props.mode === 'edit' ? props.event.signup_mode : null
@@ -161,7 +178,7 @@ export default function EventForm(props: Props) {
 
   // When the event's LOCAL DATE changes and its built-in sign-up has dated
   // spots, ask whether to move the spots too. Time-only changes don't ask.
-  function buildReschedulePrompt(goToSignup: boolean): ReschedulePrompt | null {
+  function buildReschedulePrompt(goToSignup: boolean): Omit<ReschedulePrompt, 'notice'> | null {
     if (props.mode !== 'edit' || effectiveMode !== 'internal' || !signupSummary) return null
     const dated = signupSummary.spots.filter((s) => s.starts_at)
     if (dated.length === 0) return null
@@ -177,6 +194,32 @@ export default function EventForm(props: Props) {
     return { days, lines, goToSignup }
   }
 
+  // The event's start (date or time) changed and its built-in sign-up has
+  // people signed up: offer to email them about the new date/time.
+  function offersNotice(): boolean {
+    return (
+      props.mode === 'edit' && effectiveMode === 'internal' && placesCount > 0 &&
+      Boolean(form.startsAt) && form.startsAt !== isoToLocalDateTimeInput(props.event.starts_at)
+    )
+  }
+
+  function loadNoticeCounts(eventId: string) {
+    setNoticeCounts(null)
+    setNoticeCountsError(null)
+    setNoticeChoice({ notify: true, message: '' })
+    getNoticeCounts(eventId)
+      .then((r) => (r.ok ? setNoticeCounts(r) : setNoticeCountsError(r.error)))
+      .catch(() => setNoticeCountsError("Couldn't count the volunteers."))
+  }
+
+  // What to send after saving, from the dialog's checkbox.
+  function chosenNotice(): { message: string } | null {
+    if (noticeCountsError || !noticeCounts?.withEmail || !noticeChoice.notify) return null
+    return { message: noticeChoice.message }
+  }
+
+  const noticeLoading = !noticeCounts && !noticeCountsError
+
   // `goToSignup`: after saving, open the sign-up setup screen.
   async function handleSubmit(e: { preventDefault(): void }, goToSignup = false) {
     e.preventDefault()
@@ -185,23 +228,42 @@ export default function EventForm(props: Props) {
     setSaveError(null)
     if (errs.length > 0) return
 
+    const notice = offersNotice()
+    if (notice && props.mode === 'edit') loadNoticeCounts(props.event.id)
+
     const prompt = buildReschedulePrompt(goToSignup)
     if (prompt) {
-      setReschedule(prompt)
+      setReschedule({ ...prompt, notice })
       return
     }
-    await save(goToSignup, 0)
+    if (notice && props.mode === 'edit') {
+      setNoticePrompt({
+        goToSignup,
+        from: formatEventWhen(props.event.starts_at, null),
+        to: formatEventWhen(localDateTimeToISO(form.startsAt), null),
+      })
+      return
+    }
+    await save(goToSignup, 0, null)
   }
 
   function answerReschedule(move: boolean) {
     if (!reschedule) return
-    const { days, goToSignup } = reschedule
+    const { days, goToSignup, notice } = reschedule
     setReschedule(null)
-    void save(goToSignup, move ? days : 0)
+    void save(goToSignup, move ? days : 0, notice ? chosenNotice() : null)
+  }
+
+  function answerNoticePrompt(saveNow: boolean) {
+    if (!noticePrompt) return
+    const { goToSignup } = noticePrompt
+    setNoticePrompt(null)
+    if (saveNow) void save(goToSignup, 0, chosenNotice())
   }
 
   // `shiftDays`: move the sign-up's dated spots by this many days after saving.
-  async function save(goToSignup: boolean, shiftDays: number) {
+  // `notice`: then email the volunteers about the new date/time.
+  async function save(goToSignup: boolean, shiftDays: number, notice: { message: string } | null) {
     setSaving(true)
 
     const payload = {
@@ -247,11 +309,32 @@ export default function EventForm(props: Props) {
         })
         if (shiftError) {
           // The event saved; the spots didn't move. Say so on the edit page.
+          // No emails: they'd show the spots' old dates.
           setSaving(false)
-          router.push(`/admin/events/${eventId}/edit?warning=spot_shift_failed`)
+          router.push(`/admin/events/${eventId}/edit?warning=${notice ? 'spot_shift_failed_no_email' : 'spot_shift_failed'}`)
           router.refresh()
           return
         }
+      }
+      if (notice) {
+        // Sent only now, so the emails show the saved date/time and moved spots.
+        const next = goToSignup ? `/admin/events/${eventId}/signup` : '/admin/events?success=updated_notified'
+        let outcome: NoticeOutcome
+        try {
+          const r = await sendRescheduleNotice(eventId, notice.message)
+          outcome = r.ok
+            ? { sent: r.sent, failed: r.failed, error: null, next }
+            : { sent: 0, failed: [], error: r.error, next }
+        } catch {
+          outcome = { sent: 0, failed: [], error: "Couldn't send the emails about the new date/time.", next }
+        }
+        setSaving(false)
+        if (outcome.error || outcome.failed.length > 0) {
+          setNoticeOutcome(outcome)
+          return
+        }
+        router.push(next)
+        return
       }
       setSaving(false)
       router.push(goToSignup ? `/admin/events/${eventId}/signup` : '/admin/events?success=updated')
@@ -525,15 +608,87 @@ export default function EventForm(props: Props) {
             <ul className="evf-modal-list">
               {reschedule.lines.map((l) => <li key={l}>{l}</li>)}
             </ul>
-            {placesCount > 0 && (
-              <p className="evf-modal-note">Volunteers already signed up won&apos;t be notified automatically.</p>
+            {reschedule.notice && (
+              <NoticeOption
+                counts={noticeCounts}
+                error={noticeCountsError}
+                about="about the new date/time"
+                choice={noticeChoice}
+                onChange={setNoticeChoice}
+              />
             )}
             <div className="evf-modal-actions">
-              <button type="button" className="btn btn-primary" onClick={() => answerReschedule(true)} autoFocus>
+              <button
+                type="button" className="btn btn-primary" onClick={() => answerReschedule(true)} autoFocus
+                disabled={reschedule.notice && noticeLoading}
+              >
                 Yes
               </button>
-              <button type="button" className="btn btn-secondary" onClick={() => answerReschedule(false)}>
+              <button
+                type="button" className="btn btn-secondary" onClick={() => answerReschedule(false)}
+                disabled={reschedule.notice && noticeLoading}
+              >
                 No
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {noticePrompt && (
+        <div className="evf-modal-backdrop">
+          <div className="evf-modal" role="dialog" aria-modal="true" aria-labelledby="evf-notice-title">
+            <h2 id="evf-notice-title" className="evf-modal-title">Let the volunteers know?</h2>
+            <p className="evf-modal-text">
+              The event&apos;s start changes from <strong>{noticePrompt.from}</strong> to{' '}
+              <strong>{noticePrompt.to}</strong>, and {volunteersLabel(placesCount)}{' '}
+              {placesCount === 1 ? 'is' : 'are'} signed up.
+            </p>
+            <NoticeOption
+              counts={noticeCounts}
+              error={noticeCountsError}
+              about="about the new date/time"
+              choice={noticeChoice}
+              onChange={setNoticeChoice}
+            />
+            <div className="evf-modal-actions">
+              <button
+                type="button" className="btn btn-primary" onClick={() => answerNoticePrompt(true)} autoFocus
+                disabled={noticeLoading}
+              >
+                {chosenNotice() ? 'Save and email' : 'Save'}
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => answerNoticePrompt(false)}>
+                Back
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {noticeOutcome && (
+        <div className="evf-modal-backdrop">
+          <div className="evf-modal" role="alertdialog" aria-modal="true" aria-labelledby="evf-outcome-title">
+            <h2 id="evf-outcome-title" className="evf-modal-title">Event saved</h2>
+            {noticeOutcome.error ? (
+              <p className="evf-modal-text">
+                {noticeOutcome.error} Please let the volunteers know another way.
+              </p>
+            ) : (
+              <>
+                <p className="evf-modal-text">
+                  {noticeOutcome.sent > 0 && <>The email about the new date/time went to {volunteersLabel(noticeOutcome.sent)}. </>}
+                  {noticeOutcome.failed.length === 1 ? 'This address' : `These ${noticeOutcome.failed.length} addresses`}{' '}
+                  couldn&apos;t be emailed — please let them know another way:
+                </p>
+                <ul className="evf-modal-list evf-modal-failed">
+                  {noticeOutcome.failed.map((f) => <li key={f}>{f}</li>)}
+                </ul>
+              </>
+            )}
+            <div className="evf-modal-actions">
+              <button type="button" className="btn btn-primary" onClick={() => router.push(noticeOutcome.next)} autoFocus>
+                OK
               </button>
             </div>
           </div>
@@ -608,13 +763,12 @@ function EventFormStyles() {
       /* Reschedule dialog */
       .evf-modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .45);
         display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 100; }
-      .evf-modal { background: #fff; border-radius: 12px; padding: 26px 28px; max-width: 480px; width: 100%;
-        box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+      .evf-modal { background: #fff; border-radius: 12px; padding: 26px 28px; max-width: 520px; width: 100%;
+        box-shadow: 0 20px 50px rgba(0,0,0,.25); max-height: calc(100vh - 40px); overflow-y: auto; }
+      .evf-modal-failed { overflow-wrap: anywhere; }
       .evf-modal-title { font-size: 20px; margin: 0 0 10px; color: var(--color-navy); }
       .evf-modal-text { font-size: 14.5px; margin: 0 0 10px; color: var(--color-ink); line-height: 1.5; }
       .evf-modal-list { margin: 0 0 14px; padding-left: 20px; font-size: 14.5px; line-height: 1.6; }
-      .evf-modal-note { font-size: 14px; margin: 0 0 14px; background: #FFF6E0; border: 1px solid #F0D58C;
-        color: #7A5A00; border-radius: 8px; padding: 10px 12px; }
       .evf-modal-actions { display: flex; gap: 12px; }
 
       @media (max-width: 640px) {

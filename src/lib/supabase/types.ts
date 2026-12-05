@@ -90,7 +90,6 @@ export type SignupRegistration = {
   places: number                   // 1–4
   other_names: string | null
   note: string | null              // private note/question for organizers; never public
-  edit_token_hash: string | null
   source: 'public' | 'admin'
   created_at: string
   updated_at: string
@@ -237,3 +236,147 @@ export type RegisterResult =
   // Someone with the same name is already on this spot; resend with
   // p_confirm_duplicate_name = true ("Sign up anyway") to go ahead.
   | { status: 'possible_duplicate_name'; name: string }
+
+// ── Email + volunteer self-service (migration 033) ──
+
+// Only the hash is stored; the raw token exists only in emails.
+export type SignupManageToken = {
+  id: string
+  signup_id: string
+  volunteer_id: string
+  token_hash: string
+  created_at: string
+  last_used_at: string | null
+}
+
+export type EmailType =
+  | 'confirmation' | 'updated' | 'manage_link' | 'coordinator_alert' | 'test'
+  | 'event_cancelled' | 'event_rescheduled'
+
+export type EmailLog = {
+  id: string
+  type: EmailType
+  recipient: string | null
+  subject: string | null
+  signup_id: string | null
+  registration_id: string | null
+  event_title: string | null
+  resend_id: string | null
+  status: 'sent' | 'failed' | 'skipped'
+  error: string | null
+  idempotency_key: string | null
+  attempt: number
+  created_at: string
+}
+
+export type ManageSpot = {
+  id: string
+  name: string | null
+  starts_at: string | null
+  ends_at: string | null
+  capacity: number | null
+  sort_order: number
+  filled: number
+}
+
+export type ManageRegistration = {
+  id: string
+  spot_id: string | null
+  full_name: string
+  places: number
+  other_names: string | null
+  note: string | null
+  created_at: string
+}
+
+// manage_view(signup_id, volunteer_id) / resolve_manage_token(token).
+// Only this volunteer's own details; spots carry counts, never names.
+export type ManageView = {
+  signup_id: string
+  volunteer_id: string
+  event: {
+    slug: string
+    title: string
+    starts_at: string
+    ends_at: string | null
+    location_name: string | null
+    location_address: string | null
+    location_map_url: string | null
+    is_published: boolean
+  }
+  signup: {
+    instructions: string | null
+    capacity: number | null
+    filled: number
+    email_required: boolean
+    phone_required: boolean
+    editable: boolean            // until the event starts
+  }
+  spots: ManageSpot[]
+  volunteer: { full_name: string; email: string | null; phone: string | null }
+  registrations: ManageRegistration[]
+}
+
+// signup_coverage(): one spot, or the whole event (spot_id null).
+export type Coverage = {
+  spot_id: string | null
+  name: string | null
+  starts_at: string | null
+  ends_at: string | null
+  capacity: number | null
+  filled: number
+}
+
+export type RegistrationSnapshot = {
+  spot_id: string | null
+  full_name: string
+  places: number
+  other_names: string | null
+  note: string | null
+}
+
+// create_manage_token(signup_id, volunteer_id)
+export type CreateTokenResult =
+  | { status: 'ok'; token: string }
+  | { status: 'not_found' | 'no_email' }
+
+type TokenCommon = { status: 'invalid_token' | 'not_found' | 'closed' }
+
+// update_registration_via_token(...)
+export type UpdateRegistrationResult =
+  | {
+      status: 'ok'
+      signup_id: string
+      volunteer_id: string
+      registration_id: string
+      before: RegistrationSnapshot
+      after: RegistrationSnapshot
+      coverage: { before: Coverage; after?: Coverage }
+    }
+  | TokenCommon
+  | { status: 'spot_required' | 'already_registered' | 'full' }
+  | { status: 'invalid'; field: string; message: string }
+  | { status: 'not_enough_places'; places_left: number }
+
+// cancel_registration_via_token(...)
+export type CancelRegistrationResult =
+  | {
+      status: 'ok'
+      signup_id: string
+      volunteer_id: string
+      registration_id: string
+      before: RegistrationSnapshot
+      coverage: { before: Coverage }
+    }
+  | TokenCommon
+
+// update_phone_via_token(...)
+export type UpdatePhoneResult =
+  | { status: 'ok'; phone: string | null }
+  | { status: 'invalid_token' | 'closed' }
+  | { status: 'invalid_phone' | 'phone_required'; field: 'phone' }
+
+// request_manage_link(...). The page shows the same answer for every status.
+export type RequestManageLinkResult =
+  | { status: 'ok'; token: string; signup_id: string; volunteer_id: string }
+  | { status: 'rate_limited' | 'invalid_email' | 'none' | 'no_email' | 'not_found' }

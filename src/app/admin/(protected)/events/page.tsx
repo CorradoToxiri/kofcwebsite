@@ -31,6 +31,7 @@ async function getEvents(): Promise<Event[]> {
 const SUCCESS_MESSAGE: Record<string, string> = {
   created: 'Event created.',
   updated: 'Event updated.',
+  updated_notified: 'Event updated. The volunteers were emailed about the new date/time.',
   deleted: 'Event deleted.',
 }
 

@@ -1,6 +1,6 @@
 # kofcwebsite — Volunteer Sign-up System: Spec
 
-**Status:** v1.6 — 4 Dec 2026. Source of truth for all build prompts (031+).
+**Status:** v1.9 — 4 Dec 2026. Source of truth for all build prompts (031+).
 **Goal:** Replace SignUp.com for council volunteer events with a built-in, mobile-first sign-up system on kofc6033.org.
 **Principle:** A subset of SignUp.com, not a clone. Simplest possible flow for volunteers (many are older and on phones); admin work stays in the existing admin portal.
 
@@ -87,15 +87,25 @@ Very easy, uncluttered on a phone; reached from an SMS link or the calendar's "S
 
 - Only possible when an email was given.
 - **One edit link per person per event** (not per spot): it opens a page listing all of that person's registrations for the event (matched via their volunteer record/email), where each can be changed or cancelled. Tokens are random, stored hashed, tied to (sign-up, volunteer) — not to a single registration (033 replaces `signup_registrations.edit_token_hash` with this). Every confirmation email carries a working link; earlier links stay valid. Each confirmation email summarizes **all** of the person's spots for that event. No volunteer accounts — Supabase Auth stays admin-only.
-- "Lost your link?" form: enter email → link re-sent (generic response either way, so it doesn't reveal who's registered).
+- **Manage page** (`/volunteer/manage?t=…`): event header + all of that person's registrations for the event. Per registration: change spot (capacity + duplicate rules apply), places, other names, note, name; cancel (with confirmation). Contact: phone editable (can't be cleared when required); email shown but not editable (to change it: contact the organizer). Link to sign up for another spot (opens the public page with the join form pre-filled — name, email, phone — via the token). Read-only after the event starts. `noindex`, `Referrer-Policy: no-referrer` (the token is in the URL).
+- After any change on the manage page, the volunteer gets an "Your sign-up was updated" email with the current summary.
+- "Lost your link?" form: enter email → link re-sent (generic response either way, so it doesn't reveal who's registered). Rate-limited per IP and per email.
 - Volunteers can change spot, places, details, note, or cancel **until the event starts** (new sign-ups close earlier, at the deadline).
 
 ## 7. Email
 
-- Sent from an **Office 365 shared mailbox** via **Microsoft Graph API (OAuth, client credentials)** — not SMTP basic auth (Microsoft disables it by default end of Dec 2026, removal in 2027).
-- Entra app registration with `Mail.Send`, restricted to that one mailbox. Tenant ID / client ID / secret in Vercel env vars. Secret expires (≤ 24 months) — calendar reminder to renew.
+- Sent through **Resend** (resend.com) from the council's own domain: sender `Knights of Columbus Council 6033 <volunteer@mail.kofc6033.org>`, **Reply-To** `kofc6033@churchofpresentation.org` (replies land in the council inbox). Domain `mail.kofc6033.org` verified (DKIM/SPF via Vercel DNS, DMARC `p=none`). Office 365 / Microsoft Graph dropped (no tenant admin access).
+- Env vars: `RESEND_API_KEY` (sending-only key restricted to mail.kofc6033.org; Vercel type Secret), `MAIL_FROM`, `MAIL_REPLY_TO`, `RESEND_DAILY_LIMIT` (plan's daily limit for the admin warning; default 100, `none` = no daily limit).
+- Free plan: 3,000 emails/month, **100/day** — mind large reminders; Pro plan if ever needed.
+- Templates live in the website code (not in Resend). HTML + plain-text versions; times in America/New_York.
+- Reliability: idempotency key per email; retry on network/429/5xx with backoff; a failed email never fails the sign-up/edit itself (logged instead). Every send logged (type, recipient, related sign-up/registration, Resend ID, status/error) in an admin-readable `email_log`.
+- Admin "Send test email to me" button for troubleshooting.
+- Rendering: one shared layout; tables + `[if mso]`/VML fallbacks so desktop Outlook matches Gmail/iPhone; logo as PNG at an absolute public URL; Apple data-detector reset. Coordinator alerts show the event title only (no date/location), all spot info, and a "Volunteer contact info" section.
+- Events are not "cancelled" as a state: cancelling = deleting the event, with the email notice above.
 - **No SMS** from the system. Organizers text links from their own phones.
-- Emails only go to volunteers who provided an email.
+- Emails go to the **volunteer record's email** whenever there is one, however the sign-up was made (incl. a no-email sign-up matched by phone + name, or someone signing up a friend). Confirmation wording covers sign-ups made on someone's behalf ("You — or someone on your behalf — signed up for …") so the owner can cancel via their manage link.
+- The public confirmation screen never reveals whether an email is on file: for sign-ups made without typing an email it says "If we have an email address on file for you, we'll send a confirmation there."
+- Supabase admin-login emails (login code, password reset) currently go via Office 365 SMTP (`smtp-mail.outlook.com`) — **to be switched to Resend SMTP after 033** (second restricted key, `smtp.resend.com:465`, user `resend`, sender `noreply@mail.kofc6033.org`). Deadline: end of Dec 2026.
 
 Email types:
 | Email | Trigger | To |
@@ -105,7 +115,9 @@ Email types:
 | Reminder | Admin "Send reminder" button (scheduler later) | All registered volunteers with email |
 | Report (HTML + CSV) | Admin "Send report" | Ticked coordinators |
 | Cancellation alert | Volunteer cancels, reduces places, or switches spot (via edit link) | Ticked coordinators |
-| Volunteer note alert | Volunteer signs up with a note, or adds/changes the note via edit link | Ticked coordinators |
+| Volunteer note alert ("You have a message from …") | Volunteer signs up with a note, or adds/changes the note via edit link | Ticked coordinators |
+| Event cancelled | Admin deletes an event with registrations and keeps "Email the volunteers" ticked (optional admin message) — sent before deletion | Each volunteer with an email on file (one email per person, all their spots) |
+| Event rescheduled | Admin changes the event's date or time with registrations and keeps "Email the volunteers" ticked (optional message) — sent after spots move | Each volunteer with an email on file (their spots with new date/times + manage link) |
 
 ## 8. Coordinators
 
@@ -158,7 +170,7 @@ Waitlist · SMS · volunteer accounts · CAPTCHA · reusable spot templates · p
 1. **Data model + admin sign-up setup** (prompt 031, Opus) — done. **031b polish** (Sonnet): items from manual testing + `instructions` rename + registration `note` column + reschedule prompt.
    Original scope: — tables, RLS; event mode selector; sign-up screen (spots, coordinators ticking, copy-from with date shift); "Also copy sign-up" on duplicate; "Include sign-ups" on Generate Calendar. No public page, no email.
 2. **Public sign-up page** (032, Sonnet) — atomic capacity function, mobile flow, deadline checks, honeypot + rate limit, duplicate-email check; calendar "Sign up" button routes by mode.
-3. **Email + self-service** (033, Opus) — Graph mail module, confirmation email, edit link, lost-link form, edit/cancel page, cancellation + note alerts.
+3. **Email + self-service** (033, Opus) — Resend mail module, confirmation email, edit link, lost-link form, edit/cancel page, cancellation + note alerts.
 4. **Admin volunteer tools** (034, Sonnet) — registrations list, add/edit/remove with directory search, Send reminder, Send report dialog (coordinator management, CSV).
 5. **One-time import** (035, SQL prepared in chat, no Claude Code) — from SignUp.com exports (any time after 1).
 6. *(Later)* Scheduled reminders.
@@ -166,9 +178,11 @@ Waitlist · SMS · volunteer accounts · CAPTCHA · reusable spot templates · p
 ## 15. Prerequisites (owner: Corrado)
 
 - Before slice 1: current `events` table schema if changed.
-- Before slice 3: create the shared mailbox + Entra app registration (step-by-step instructions to be provided); confirm tenant admin access.
-- Now: check how Supabase sends admin magic-link emails. If via Office 365 SMTP with password, it may break at end of Dec 2026 — re-enable SMTP AUTH in the tenant short-term, plan an alternative.
+- ~~Before slice 3: Office 365 / Entra setup~~ — replaced by Resend (done 4 Dec 2026).
+- **After 033, before end of Dec 2026:** switch Supabase auth SMTP to Resend (see §7). Test with "Email me a login code instead".
 - For slice 5: SignUp.com participant CSV exports.
+
+**Admin accounts (decided 4 Dec 2026, prompt 036):** no invite links. To add an admin: create the user in Supabase (Authentication → Users), give them the admin role, then they go to www.kofc6033.org/admin → "Email me a login code instead" → in the admin, "Change password" to set their own. Password reset ("Forgot password?") works via /auth/callback → /admin/set-password; open the email link in the same browser that requested it.
 
 **After the sign-up feature is complete (after 034) — security follow-up:**
 - [ ] **Rotate the Supabase service role key** (it was exposed in a chat screenshot, 3 Dec 2026). Move to Supabase's new key types: create a secret key (`sb_secret_…`) + use the publishable key (`sb_publishable_…`), replace `SUPABASE_SERVICE_ROLE_KEY` and the public anon-key env var in `.env.local` and Vercel (save the secret one as Vercel type **Secret** — the current one is stored as readable Config), have Claude Code confirm the code works with the new keys, redeploy and test site + admin, then **disable the legacy JWT keys** in Supabase.

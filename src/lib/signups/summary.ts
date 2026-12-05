@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { countPlaces, volunteersLabel } from './counts'
+import { countPlaces } from './counts'
 import { sortSpots } from './spotOrder'
 
 export type SummarySpot = { id: string; name: string | null; starts_at: string | null; sort_order: number }
@@ -54,17 +54,4 @@ export function formatSignupSummary(s: SignupSummary): string {
   parts.push(plural(s.coordinatorCount, 'coordinator'))
   if (s.placesCount > 0) parts.push(`${s.placesCount} signed up`)
   return parts.join(' · ')
-}
-
-// Wording for the event delete confirmation.
-export async function deleteEventConfirmText(
-  supabase: SupabaseClient,
-  eventId: string,
-  title: string
-): Promise<string> {
-  const base = `Delete '${title}'? This can't be undone.`
-  const summary = await getSignupSummary(supabase, eventId)
-  const n = summary?.placesCount ?? 0
-  if (n === 0) return base
-  return `${base}\n\nThis event has ${volunteersLabel(n)} signed up — they'll be deleted too.`
 }

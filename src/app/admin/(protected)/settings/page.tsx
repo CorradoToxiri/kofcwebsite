@@ -1,6 +1,7 @@
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import type { SiteSetting } from '@/lib/supabase/types'
 import SettingsForm from './_components/SettingsForm'
+import TestEmailPanel from './_components/TestEmailPanel'
 
 export const metadata = { title: 'Settings · Admin' }
 
@@ -27,6 +28,8 @@ export default async function AdminSettingsPage() {
       </div>
 
       <SettingsForm settings={settings} />
+
+      <TestEmailPanel />
 
       <style>{`
         .evp-head { display: flex; align-items: flex-start; justify-content: space-between;

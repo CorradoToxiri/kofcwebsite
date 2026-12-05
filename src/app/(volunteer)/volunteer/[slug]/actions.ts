@@ -1,6 +1,8 @@
 'use server'
 
+import { after } from 'next/server'
 import { createSupabaseServiceClient } from '@/lib/supabase/service'
+import { alertForNewSignup, sendVolunteerEmail } from '@/lib/email/notify'
 import { clientRateKey } from '@/lib/signups/rateKey'
 import type { RegisterResult } from '@/lib/supabase/types'
 
@@ -65,7 +67,29 @@ export async function joinSignup(raw: JoinInput): Promise<JoinResult> {
       console.error('register_for_signup failed', error?.message)
       return { status: 'error' }
     }
-    return data as RegisterResult
+    const result = data as RegisterResult
+    if (result.status === 'ok') {
+      const registrationId = result.registration_id
+      // Confirmation email (+ a note alert to coordinators) after the
+      // response: an email problem never fails or slows the sign-up.
+      after(async () => {
+        const { data: reg, error: regErr } = await supabase
+          .from('signup_registrations')
+          .select('signup_id, volunteer_id')
+          .eq('id', registrationId)
+          .maybeSingle()
+        if (regErr || !reg) {
+          console.error('confirmation: registration lookup failed', regErr?.message)
+          return
+        }
+        const ids = { signupId: reg.signup_id as string, volunteerId: reg.volunteer_id as string, registrationId }
+        await Promise.all([
+          sendVolunteerEmail({ kind: 'confirmation', ...ids, idempotencyKey: `confirmation:${registrationId}` }),
+          alertForNewSignup(ids),
+        ])
+      })
+    }
+    return result
   } catch (e) {
     console.error('joinSignup failed', e)
     return { status: 'error' }
