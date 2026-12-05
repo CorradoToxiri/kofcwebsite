@@ -1,6 +1,6 @@
 # kofcwebsite — Volunteer Sign-up System: Spec
 
-**Status:** v1.14 — 5 Dec 2026. Source of truth for all build prompts (031+).
+**Status:** v1.15 — 5 Dec 2026. Build steps 1–4 complete. Source of truth for all build prompts (031+).
 **Goal:** Replace SignUp.com for council volunteer events with a built-in, mobile-first sign-up system on kofc6033.org.
 **Principle:** A subset of SignUp.com, not a clone. Simplest possible flow for volunteers (many are older and on phones); admin work stays in the existing admin portal.
 
@@ -105,7 +105,7 @@ Very easy, uncluttered on a phone; reached from an SMS link or the calendar's "S
 - **No SMS** from the system. Organizers text links from their own phones.
 - Emails go to the **volunteer record's email** whenever there is one, however the sign-up was made (incl. a no-email sign-up matched by phone + name, or someone signing up a friend). Confirmation wording covers sign-ups made on someone's behalf ("You — or someone on your behalf — signed up for …") so the owner can cancel via their manage link.
 - The public confirmation screen never reveals whether an email is on file: for sign-ups made without typing an email it says "If we have an email address on file for you, we'll send a confirmation there."
-- Supabase admin-login emails (login code, password reset) currently go via Office 365 SMTP (`smtp-mail.outlook.com`) — **to be switched to Resend SMTP after 033** (second restricted key, `smtp.resend.com:465`, user `resend`, sender `noreply@mail.kofc6033.org`). Deadline: end of Dec 2026.
+- Supabase admin-login emails (login code, password reset) go via **Resend SMTP** (second restricted key, `smtp.resend.com:465`, user `resend`, sender `noreply@mail.kofc6033.org`) — switched 4 Dec 2026.
 
 Email types:
 | Email | Trigger | To |
@@ -181,7 +181,7 @@ Waitlist · SMS · volunteer accounts · CAPTCHA · reusable spot templates · p
    Original scope: — tables, RLS; event mode selector; sign-up screen (spots, coordinators ticking, copy-from with date shift); "Also copy sign-up" on duplicate; "Include sign-ups" on Generate Calendar. No public page, no email.
 2. **Public sign-up page** (032 + 032b + 032c, Sonnet) — done. atomic capacity function, mobile flow, deadline checks, honeypot + rate limit, duplicate-email check; calendar "Sign up" button routes by mode.
 3. **Email + self-service** (033 + 033b, Opus) — done. Resend mail module, confirmation email, edit link, lost-link form, edit/cancel page, cancellation + note alerts.
-4. **Admin volunteer tools** (034, Sonnet) — in progress. registrations list, add/edit/remove with directory search, Send reminder, Send report dialog (coordinator management, CSV).
+4. **Admin volunteer tools** (034 + 034b, Sonnet) — done (incl. Volunteers, Sign-ups, Coordinators screens, Hidden flags, dashboard cards, tab-by-link). registrations list, add/edit/remove with directory search, Send reminder, Send report dialog (coordinator management, CSV).
 5. **One-time import** (035, SQL prepared in chat, no Claude Code) — from SignUp.com exports (any time after 1).
 6. *(Later)* Scheduled reminders.
 
@@ -189,7 +189,7 @@ Waitlist · SMS · volunteer accounts · CAPTCHA · reusable spot templates · p
 
 - Before slice 1: current `events` table schema if changed.
 - ~~Before slice 3: Office 365 / Entra setup~~ — replaced by Resend (done 4 Dec 2026).
-- **After 033, before end of Dec 2026:** switch Supabase auth SMTP to Resend (see §7). Test with "Email me a login code instead".
+- ~~Switch Supabase auth SMTP to Resend~~ — done 4 Dec 2026 (sender noreply@mail.kofc6033.org via smtp.resend.com).
 - For slice 5: SignUp.com participant CSV exports.
 
 **Admin accounts (decided 4 Dec 2026, prompt 036):** no invite links. To add an admin: create the user in Supabase (Authentication → Users), give them the admin role, then they go to www.kofc6033.org/admin → "Email me a login code instead" → in the admin, "Change password" to set their own. Password reset ("Forgot password?") works via /auth/callback → /admin/set-password; open the email link in the same browser that requested it.

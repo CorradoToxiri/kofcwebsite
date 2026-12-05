@@ -35,6 +35,16 @@ The easiest way to deploy your Next.js app is to use the [Vercel Platform](https
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
 
+## Environment variables
+
+Copy `.env.local.example` to `.env.local` and fill it in; set the same variables in Vercel.
+
+| Variable | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Publishable key (`sb_publishable_…`): browser and server, RLS applies |
+| `SUPABASE_SECRET_KEY` | Secret key (`sb_secret_…`): server only, bypasses RLS |
+
 ## Visual Design
 
 The source of truth for the visual design is saved in the design-handoff/ subfolder structure.
