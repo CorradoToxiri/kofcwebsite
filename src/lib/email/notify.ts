@@ -167,10 +167,13 @@ type CancelOk = Extract<CancelRegistrationResult, { status: 'ok' }>
 // Did this manage-page change drop coverage or add/change a note?
 // Coverage drops: cancellation, fewer places, moved to another spot.
 // One action that does both sends ONE combined alert.
+// A cancellation also carries the message typed in the cancel confirmation
+// (not stored) and the registration's earlier note (lost with the delete).
 export function alertPlan(
   view: ManageView,
   r: EditOk | CancelOk,
-): Pick<AlertInput, 'changes' | 'coverage' | 'note' | 'who'> | null {
+  cancelMessage: string | null = null,
+): Pick<AlertInput, 'changes' | 'coverage' | 'note' | 'who' | 'cancelMessage' | 'earlierNote'> | null {
   const before = r.before
   if (!('after' in r)) {
     return {
@@ -178,6 +181,8 @@ export function alertPlan(
       changes: [`Cancelled: ${describe(view, before)}.`],
       coverage: r.coverage.before,
       note: null,
+      cancelMessage: cancelMessage?.trim() || null,
+      earlierNote: before.note?.trim() || null,
     }
   }
   const after = r.after
@@ -207,7 +212,11 @@ function sameSnapshot(a: RegistrationSnapshot, b: RegistrationSnapshot): boolean
 // After a change or cancellation on the manage page: the "updated" email to
 // the volunteer, and a coordinator alert when coverage dropped or the note
 // changed. `actionId` is unique per action (the idempotency key's base).
-export async function notifyAfterManageChange(r: EditOk | CancelOk, actionId: string): Promise<void> {
+export async function notifyAfterManageChange(
+  r: EditOk | CancelOk,
+  actionId: string,
+  extra: { cancelMessage?: string | null } = {},
+): Promise<void> {
   if ('after' in r && sameSnapshot(r.before, r.after)) return // saved without changes
 
   await Promise.all([
@@ -222,7 +231,7 @@ export async function notifyAfterManageChange(r: EditOk | CancelOk, actionId: st
       try {
         const view = await getManageView(r.signup_id, r.volunteer_id)
         if (!view) return
-        const plan = alertPlan(view, r)
+        const plan = alertPlan(view, r, extra.cancelMessage ?? null)
         if (!plan) return
         await sendAlert({
           signupId: r.signup_id,

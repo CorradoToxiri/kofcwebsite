@@ -9,6 +9,7 @@ import { formatEventWhen, formatSpotWhen } from '@/lib/signups/format'
 import { isFullPhone } from '@/lib/utils/phone'
 import { joinSignup, type JoinResult } from '../actions'
 import TextField from '../../../_components/TextField'
+import NoteField from '../../../_components/NoteField'
 import VsuStyles from '../../../_components/VsuStyles'
 import LostLinkForm, { JUNK_HINT, lostLinkSentText } from '../../../_components/LostLinkForm'
 import { requestLostLink } from '../../../_actions/lostLink'
@@ -420,14 +421,7 @@ export default function VolunteerSignup({ data, prefill: prefillProp = null }: {
             </label>
           )}
 
-          <label className="vsu-field">
-            <span className="vsu-label">Note or question for the organizers <span className="vsu-opt">(optional)</span></span>
-            <textarea
-              className="vsu-input vsu-textarea" rows={3} value={form.note}
-              onChange={(e) => set('note', e.target.value)} maxLength={1000}
-            />
-            <span className="vsu-help">Only the organizers see this.</span>
-          </label>
+          <NoteField value={form.note} onChange={(v) => set('note', v)} />
 
           {/* Honeypot: hidden from people and screen readers; bots fill it. */}
           <div className="vsu-hp" aria-hidden="true">

@@ -1,6 +1,6 @@
 # kofcwebsite — Volunteer Sign-up System: Spec
 
-**Status:** v1.10 — 4 Dec 2026. Source of truth for all build prompts (031+).
+**Status:** v1.11 — 4 Dec 2026. Source of truth for all build prompts (031+).
 **Goal:** Replace SignUp.com for council volunteer events with a built-in, mobile-first sign-up system on kofc6033.org.
 **Principle:** A subset of SignUp.com, not a clone. Simplest possible flow for volunteers (many are older and on phones); admin work stays in the existing admin portal.
 
@@ -44,7 +44,7 @@ Migration is gradual: events move from SignUp.com to built-in one at a time.
 - Spots can't be added while people are signed up for the event as a whole (no-spot registrations); and a no-spot registration can't exist while the sign-up has spots. Enforced in the admin UI (clear message) and in the database.
 
 ### Contact requirements (per sign-up)
-- Admin sign-up screen, between instructions and spots: **Email: Optional / Required**, **Mobile phone: Optional / Required**. Default Optional for both on a new sign-up; copied with the sign-up (all three copy paths).
+- Admin sign-up screen, between instructions and spots: **Email: Optional / Required**, **Mobile phone: Optional / Required**. Default **Required** for both on a new sign-up (changed 4 Dec 2026, prompt 033c; DB column defaults `true`); copies keep the source's values (all three copy paths).
 - Applies to **volunteers on the public form** only, checked in the form and again server-side. The `volunteers.email` / `phone` columns stay nullable.
 - Admin-entered registrations may lack required details (warning, but allowed). Changing the setting doesn't affect existing registrations. Self-service editing (033) can't remove a required field.
 
@@ -70,7 +70,7 @@ Very easy, uncluttered on a phone; reached from an SMS link or the calendar's "S
 - Header: the event's own details — title, date/time, place, event description — then the volunteer instructions (if any).
 - Spots listed with "N of M filled" and the **full names** of volunteers (organizers need to see who joined at a glance; many similar names). Full spots show **"Full"** and can't be selected. No waitlist.
 - Join flow: pick spot (if any) → **name (required)**, **email** and **mobile phone** (optional or required per sign-up; labels show "(optional)"/"(required)", required fields get a red asterisk),  **number of places 1–4** (default 1), **other names (optional, shown when places > 1)**, **note or question for the organizers (optional, private)** → save → confirmation screen.
-- Minimum path for older volunteers (when contact details are optional): tap Join, type name, save.
+- Minimum path for older volunteers (only when the sign-up sets contact details to optional): tap Join, type name, save.
 - Form errors appear directly above the Sign up button, scrolled into view and focused; field errors under the field.
 - Confirmation screen: email typed → "We've emailed a confirmation to {email}…"; no email typed → "If we have an email address on file for you, we'll send a confirmation there." Both add "If you don't see the email within a few minutes, please check your junk or spam folder."
 - A volunteer may sign up for **several spots** of the same event.
@@ -143,6 +143,8 @@ Fire only on volunteer actions through the edit link, and only when coverage dro
 - moved to a different spot (alert names the spot that lost coverage)
 
 Not for new sign-ups (without a note) or admin edits. Content: what changed + updated count ("Setup crew: now 3 of 5").
+
+**Cancelling with a message:** the manage page's cancel confirmation has an optional "Message for the organizers" box (empty by default). The cancellation alert includes that message ("Message from {name}") and the registration's existing note ("Earlier note"), in one email. The message isn't stored elsewhere — the email/`email_log` is the record.
 
 **Note alerts:** when a volunteer signs up with a note, or adds/changes their note via the edit link, ticked coordinators get the note with the volunteer's name, spot and contact details (so they can answer). If one edit both drops coverage and changes the note, send a single combined alert.
 

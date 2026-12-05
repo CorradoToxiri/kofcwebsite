@@ -454,14 +454,17 @@ export type AlertInput = {
   changes: string[]                    // "Cancelled: Room Setup (Sat, Jan 16 · 7:30 AM) — 2 people."
   coverage: Coverage | null            // the spot that lost coverage
   note: { text: string; spot: string } | null
+  cancelMessage?: string | null        // typed in the cancel confirmation (never stored)
+  earlierNote?: string | null          // the cancelled registration's note, for context
 }
 
 const ALERT_FOOTER = 'You get this because you coordinate this sign-up.'
 
 export function coordinatorAlert(a: AlertInput): RenderedEmail {
   const drop = a.changes.length > 0
+  const message = a.note ?? (a.cancelMessage ? { text: a.cancelMessage } : null)
   const subject = drop
-    ? a.note
+    ? message
       ? `Coverage change + message from ${a.who} — ${a.eventTitle}`
       : `Coverage change — ${a.eventTitle}`
     : `Message from ${a.who} — ${a.eventTitle}`
@@ -493,6 +496,8 @@ export function coordinatorAlert(a: AlertInput): RenderedEmail {
       a.note
         ? accentBox('Message', `<span style="color:${MUTED};">${esc(a.note.spot)}</span><br>${escLines(a.note.text)}`, '4px 0 14px')
         : '',
+      a.cancelMessage ? accentBox(`Message from ${a.who}`, escLines(a.cancelMessage), '4px 0 14px') : '',
+      a.earlierNote ? accentBox('Earlier note', escLines(a.earlierNote), '4px 0 14px') : '',
       separatorHeading('Volunteer contact info'),
       p(contactHtml.join('<br>')),
       a.volunteer.email ? p('Reply to this email to answer them directly.', `font-size:14px;line-height:21px;color:${MUTED};`) : '',
@@ -506,6 +511,8 @@ export function coordinatorAlert(a: AlertInput): RenderedEmail {
     ...(drop ? ['', ...a.changes.map((c) => `- ${c}`)] : []),
     ...(a.coverage ? ['', coverageLine(a.coverage)] : []),
     ...(a.note ? ['', `MESSAGE (${a.note.spot}):`, a.note.text] : []),
+    ...(a.cancelMessage ? ['', `MESSAGE FROM ${a.who.toUpperCase()}:`, a.cancelMessage] : []),
+    ...(a.earlierNote ? ['', 'EARLIER NOTE:', a.earlierNote] : []),
     '',
     '----',
     'VOLUNTEER CONTACT INFO',

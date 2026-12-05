@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { after } from 'next/server'
 import { createSupabaseServiceClient } from '@/lib/supabase/service'
 import { notifyAfterManageChange } from '@/lib/email/notify'
+import { NOTE_MAX } from '../../_components/NoteField'
 import type {
   CancelRegistrationResult,
   ManageView,
@@ -85,7 +86,10 @@ export async function updateRegistration(raw: EditInput): Promise<EditResult> {
 
 export type CancelResult = WithView<CancelRegistrationResult> | { status: 'error' }
 
-export async function cancelRegistration(raw: { token: string; registrationId: string }): Promise<CancelResult> {
+// `message`: optional text for the organizers from the cancel confirmation.
+// Not saved anywhere — it goes straight into the coordinator alert (the
+// email and email_log are the record).
+export async function cancelRegistration(raw: { token: string; registrationId: string; message?: string }): Promise<CancelResult> {
   const regId = uuid(raw?.registrationId)
   if (!regId) return { status: 'not_found' }
   try {
@@ -100,7 +104,8 @@ export async function cancelRegistration(raw: { token: string; registrationId: s
     const r = data as CancelRegistrationResult
     if (r.status !== 'ok') return r
     const actionId = randomUUID()
-    after(() => notifyAfterManageChange(r, actionId))
+    const message = str(raw.message, NOTE_MAX).trim() || null
+    after(() => notifyAfterManageChange(r, actionId, { cancelMessage: message }))
     return { ...r, view: await freshView(r.signup_id, r.volunteer_id) }
   } catch (e) {
     console.error('cancelRegistration failed', e)

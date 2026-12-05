@@ -8,6 +8,7 @@ import { formatEventWhen, formatSpotWhen } from '@/lib/signups/format'
 import { orderedRegistrations, spotTitle } from '@/lib/signups/manage'
 import { isFullPhone } from '@/lib/utils/phone'
 import TextField from '../../../_components/TextField'
+import NoteField from '../../../_components/NoteField'
 import VsuStyles from '../../../_components/VsuStyles'
 import {
   cancelRegistration, updatePhone, updateRegistration,
@@ -26,6 +27,9 @@ export default function ManageSignup({ token, initialView }: { token: string; in
   const [nameError, setNameError] = useState<Msg | null>(null)
   const [formError, setFormError] = useState<Msg | null>(null)
   const [confirmId, setConfirmId] = useState<string | null>(null)
+  // Message typed in the cancel confirmation: only goes into the coordinator
+  // alert, never saved. Starts empty each time.
+  const [cancelMessage, setCancelMessage] = useState('')
   const [notice, setNotice] = useState<Msg | null>(null)
   const [phoneEditing, setPhoneEditing] = useState(false)
   const [phone, setPhone] = useState('')
@@ -95,6 +99,7 @@ export default function ManageSignup({ token, initialView }: { token: string; in
   function startCancel(reg: ManageRegistration) {
     closeEditors()
     setNotice(null)
+    setCancelMessage('')
     setConfirmId(reg.id)
   }
 
@@ -195,7 +200,7 @@ export default function ManageSignup({ token, initialView }: { token: string; in
     startTransition(async () => {
       let r: CancelResult
       try {
-        r = await cancelRegistration({ token, registrationId: reg.id })
+        r = await cancelRegistration({ token, registrationId: reg.id, message: cancelMessage })
       } catch {
         r = { status: 'error' }
       }
@@ -311,11 +316,7 @@ export default function ManageSignup({ token, initialView }: { token: string; in
           </label>
         )}
 
-        <label className="vsu-field">
-          <span className="vsu-label">Note or question for the organizers <span className="vsu-opt">(optional)</span></span>
-          <textarea className="vsu-input vsu-textarea" rows={3} value={form.note} onChange={(e) => set('note', e.target.value)} maxLength={1000} />
-          <span className="vsu-help">Only the organizers see this.</span>
-        </label>
+        <NoteField value={form.note} onChange={(v) => set('note', v)} />
 
         {formError && (
           <div key={formError.seq} ref={formErrorRef} role="alert" tabIndex={-1} className="vsu-error">
@@ -398,13 +399,20 @@ export default function ManageSignup({ token, initialView }: { token: string; in
                           Cancel your sign-up for <strong>{hasSpots ? title : event.title}</strong>
                           {reg.places > 1 ? ` (${peopleLabel(reg.places)})` : ''}?
                         </p>
+                        <NoteField
+                          label="Message for the organizers"
+                          help="For example, why you can't make it."
+                          value={cancelMessage}
+                          onChange={setCancelMessage}
+                          disabled={pending}
+                        />
                         {formError && (
                           <div key={formError.seq} ref={formErrorRef} role="alert" tabIndex={-1} className="vsu-error" style={{ margin: '12px 0 0' }}>
                             {formError.text}
                           </div>
                         )}
                         <div className="vsu-btn-row">
-                          <button type="button" className="vsu-btn vsu-btn-secondary" onClick={() => { setConfirmId(null); setFormError(null) }} disabled={pending}>
+                          <button type="button" className="vsu-btn vsu-btn-secondary" onClick={() => { setConfirmId(null); setFormError(null); setCancelMessage('') }} disabled={pending}>
                             Keep it
                           </button>
                           <button type="button" className="vsu-btn vsu-btn-danger" onClick={() => confirmCancel(reg)} disabled={pending}>
@@ -499,6 +507,7 @@ export default function ManageSignup({ token, initialView }: { token: string; in
         .vsu-btn-cancel { color: #A3142A; border-color: #A3142A; }
         .vsu-confirm { background: #FFF6E0; border: 1px solid #F0D58C; border-radius: 10px; padding: 14px 16px; margin-top: 6px; }
         .vsu-confirm p { margin: 0; }
+        .vsu-confirm .vsu-field { margin: 14px 0 0; }
         .vsu-confirm:focus { outline: 3px solid var(--color-gold); outline-offset: 2px; }
         .vsu-edit { margin-top: 6px; }
         .vsu-contact { margin-top: 28px; display: flex; flex-direction: column; gap: 8px; }

@@ -52,8 +52,8 @@ export type Signup = {
   event_id: string
   instructions: string | null      // volunteer instructions (not the event description)
   capacity: number | null          // overall limit when there are no spots; null = no limit
-  email_required: boolean          // public form: email required (false = optional)
-  phone_required: boolean          // public form: mobile phone required (false = optional)
+  email_required: boolean          // public form: email required (false = optional; default true for new sign-ups)
+  phone_required: boolean          // public form: mobile phone required (false = optional; default true for new sign-ups)
   reminder_sent_at: string | null
   report_sent_at: string | null
   created_at: string
