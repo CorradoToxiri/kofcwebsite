@@ -39,7 +39,8 @@ const DEFAULT_FOOTER = 'Questions? Just reply to this email.'
 // Images in emails are always loaded from the live site: a localhost or
 // preview URL only works on the machine (or session) that sent the email.
 const EMAIL_ASSET_BASE = 'https://www.kofc6033.org'
-export const LOGO_URL = `${EMAIL_ASSET_BASE}/kofc-emblem.png`
+// 120×120 (3× its 40px display size, sharp on phones), optimized for email.
+export const LOGO_URL = `${EMAIL_ASSET_BASE}/kofc-email-emblem.png`
 
 export function esc(s: string): string {
   return s
@@ -181,10 +182,9 @@ a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !im
 <!--[if mso]><table ${TABLE} width="600" align="center"><tr><td width="600"><![endif]-->
 <table ${TABLE} width="100%" bgcolor="#ffffff" style="max-width:600px;background:#ffffff;border-radius:10px;overflow:hidden;font-family:${FONT};">
 <tr><td bgcolor="${NAVY}" style="background:${NAVY};border-bottom:3px solid ${GOLD};padding:14px 20px;">
-<table ${TABLE}><tr>
-<td width="40" style="width:40px;"><img src="${LOGO_URL}" width="40" height="40" alt="Knights of Columbus" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:40px;height:40px;color:#ffffff;font-size:11px;"></td>
-<td width="12" style="width:12px;font-size:0;line-height:0;">&nbsp;</td>
-<td class="serif" style="font-family:${SERIF};font-size:17px;line-height:22px;mso-line-height-rule:exactly;font-weight:600;color:#ffffff;">${esc(COUNCIL)}</td>
+<table ${TABLE} bgcolor="${NAVY}" style="background:${NAVY};"><tr>
+<td width="40" bgcolor="${NAVY}" style="width:40px;background:${NAVY};"><img src="${LOGO_URL}" width="40" height="40" alt="Knights of Columbus" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:40px;height:40px;color:#ffffff;font-size:11px;"></td>
+<td class="serif" bgcolor="${NAVY}" style="padding-left:12px;background:${NAVY};font-family:${SERIF};font-size:17px;line-height:22px;mso-line-height-rule:exactly;font-weight:600;color:#ffffff;">${esc(COUNCIL)}</td>
 </tr></table></td></tr>
 <tr><td style="padding:24px 22px 8px;">
 <h1 style="margin:0 0 16px;font-family:${SERIF};font-size:24px;line-height:30px;mso-line-height-rule:exactly;font-weight:bold;color:${NAVY};">${esc(opts.heading)}</h1>

@@ -1,6 +1,6 @@
 # kofcwebsite — Volunteer Sign-up System: Spec
 
-**Status:** v1.9 — 4 Dec 2026. Source of truth for all build prompts (031+).
+**Status:** v1.10 — 4 Dec 2026. Source of truth for all build prompts (031+).
 **Goal:** Replace SignUp.com for council volunteer events with a built-in, mobile-first sign-up system on kofc6033.org.
 **Principle:** A subset of SignUp.com, not a clone. Simplest possible flow for volunteers (many are older and on phones); admin work stays in the existing admin portal.
 
@@ -38,7 +38,7 @@ Migration is gradual: events move from SignUp.com to built-in one at a time.
 - Display order (admin and public): by date/time first; spots with the same date/time, and undated spots (listed after dated ones), keep the admin's arrow order. Arrows stay active on all spots.
 - A spot with registrations can't be deleted (admin must move/remove the volunteers first).
 - An event's mode can't be switched away from Built-in while it has registrations.
-- **Rescheduling:** when an event's local *date* changes on save and its sign-up has dated spots, the admin is asked "Move the sign-up spots to match?" (Yes/No, listing old → new dates). Yes shifts every dated spot by the same number of days, keeping local times; undated spots unchanged. A time-only change doesn't prompt. If volunteers are signed up, the dialog notes they aren't notified automatically.
+- **Rescheduling:** when an event's local *date* changes on save and its sign-up has dated spots, the admin is asked "Move the sign-up spots to match?" (Yes/No, listing old → new dates). Yes shifts every dated spot by the same number of days, keeping local times; undated spots unchanged. A time-only change doesn't prompt to move spots. If volunteers are signed up, any date or time change offers "Email the N volunteers about the new date/time" (ticked by default, optional message) — see §7 "Event rescheduled".
 - Sign-up with no spots: optional **overall capacity** for the whole event (e.g. restaurant limit of 40).
 - Capacity rule (spots and overall): empty field = no limit. When the limit is reached, the spot/event shows "Full".
 - Spots can't be added while people are signed up for the event as a whole (no-spot registrations); and a no-spot registration can't exist while the sign-up has spots. Enforced in the admin UI (clear message) and in the database.
@@ -72,7 +72,7 @@ Very easy, uncluttered on a phone; reached from an SMS link or the calendar's "S
 - Join flow: pick spot (if any) → **name (required)**, **email** and **mobile phone** (optional or required per sign-up; labels show "(optional)"/"(required)", required fields get a red asterisk),  **number of places 1–4** (default 1), **other names (optional, shown when places > 1)**, **note or question for the organizers (optional, private)** → save → confirmation screen.
 - Minimum path for older volunteers (when contact details are optional): tap Join, type name, save.
 - Form errors appear directly above the Sign up button, scrolled into view and focused; field errors under the field.
-- Confirmation screen explains: if no email given, they can't edit or cancel themselves later — contact the organizer.
+- Confirmation screen: email typed → "We've emailed a confirmation to {email}…"; no email typed → "If we have an email address on file for you, we'll send a confirmation there." Both add "If you don't see the email within a few minutes, please check your junk or spam folder."
 - A volunteer may sign up for **several spots** of the same event.
 - **Duplicates, per spot** (or per event when there are no spots):
   - same email (case-insensitive) on the same spot → refused ("You're already signed up for this spot with this email"); 033 adds a re-send of the edit link.
@@ -96,7 +96,7 @@ Very easy, uncluttered on a phone; reached from an SMS link or the calendar's "S
 
 - Sent through **Resend** (resend.com) from the council's own domain: sender `Knights of Columbus Council 6033 <volunteer@mail.kofc6033.org>`, **Reply-To** `kofc6033@churchofpresentation.org` (replies land in the council inbox). Domain `mail.kofc6033.org` verified (DKIM/SPF via Vercel DNS, DMARC `p=none`). Office 365 / Microsoft Graph dropped (no tenant admin access).
 - Env vars: `RESEND_API_KEY` (sending-only key restricted to mail.kofc6033.org; Vercel type Secret), `MAIL_FROM`, `MAIL_REPLY_TO`, `RESEND_DAILY_LIMIT` (plan's daily limit for the admin warning; default 100, `none` = no daily limit).
-- Free plan: 3,000 emails/month, **100/day** — mind large reminders; Pro plan if ever needed.
+- Free plan: 3,000 emails/month, **100/day** — mind large reminders; Pro plan if ever needed. `RESEND_DAILY_LIMIT` only drives a **warning** in the admin notice dialogs; it never blocks a send (Resend itself rejects over-quota sends, logged as failed).
 - Templates live in the website code (not in Resend). HTML + plain-text versions; times in America/New_York.
 - Reliability: idempotency key per email; retry on network/429/5xx with backoff; a failed email never fails the sign-up/edit itself (logged instead). Every send logged (type, recipient, related sign-up/registration, Resend ID, status/error) in an admin-readable `email_log`.
 - Admin "Send test email to me" button for troubleshooting.
@@ -169,8 +169,8 @@ Waitlist · SMS · volunteer accounts · CAPTCHA · reusable spot templates · p
 
 1. **Data model + admin sign-up setup** (prompt 031, Opus) — done. **031b polish** (Sonnet): items from manual testing + `instructions` rename + registration `note` column + reschedule prompt.
    Original scope: — tables, RLS; event mode selector; sign-up screen (spots, coordinators ticking, copy-from with date shift); "Also copy sign-up" on duplicate; "Include sign-ups" on Generate Calendar. No public page, no email.
-2. **Public sign-up page** (032, Sonnet) — atomic capacity function, mobile flow, deadline checks, honeypot + rate limit, duplicate-email check; calendar "Sign up" button routes by mode.
-3. **Email + self-service** (033, Opus) — Resend mail module, confirmation email, edit link, lost-link form, edit/cancel page, cancellation + note alerts.
+2. **Public sign-up page** (032 + 032b + 032c, Sonnet) — done. atomic capacity function, mobile flow, deadline checks, honeypot + rate limit, duplicate-email check; calendar "Sign up" button routes by mode.
+3. **Email + self-service** (033 + 033b, Opus) — done. Resend mail module, confirmation email, edit link, lost-link form, edit/cancel page, cancellation + note alerts.
 4. **Admin volunteer tools** (034, Sonnet) — registrations list, add/edit/remove with directory search, Send reminder, Send report dialog (coordinator management, CSV).
 5. **One-time import** (035, SQL prepared in chat, no Claude Code) — from SignUp.com exports (any time after 1).
 6. *(Later)* Scheduled reminders.
