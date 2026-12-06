@@ -1,6 +1,6 @@
 # kofcwebsite — Volunteer Sign-up System: Spec
 
-**Status:** v1.15 — 5 Dec 2026. Build steps 1–4 complete. Source of truth for all build prompts (031+).
+**Status:** v1.16 — 5 Dec 2026. Build steps 1–4 complete; security follow-up done. Source of truth for all build prompts (031+).
 **Goal:** Replace SignUp.com for council volunteer events with a built-in, mobile-first sign-up system on kofc6033.org.
 **Principle:** A subset of SignUp.com, not a clone. Simplest possible flow for volunteers (many are older and on phones); admin work stays in the existing admin portal.
 
@@ -195,7 +195,8 @@ Waitlist · SMS · volunteer accounts · CAPTCHA · reusable spot templates · p
 **Admin accounts (decided 4 Dec 2026, prompt 036):** no invite links. To add an admin: create the user in Supabase (Authentication → Users), give them the admin role, then they go to www.kofc6033.org/admin → "Email me a login code instead" → in the admin, "Change password" to set their own. Password reset ("Forgot password?") works via /auth/callback → /admin/set-password; open the email link in the same browser that requested it.
 
 **After the sign-up feature is complete (after 034) — security follow-up:**
-- [ ] **Rotate the Supabase service role key** (it was exposed in a chat screenshot, 3 Dec 2026). Move to Supabase's new key types: create a secret key (`sb_secret_…`) + use the publishable key (`sb_publishable_…`), replace `SUPABASE_SERVICE_ROLE_KEY` and the public anon-key env var in `.env.local` and Vercel (save the secret one as Vercel type **Secret** — the current one is stored as readable Config), have Claude Code confirm the code works with the new keys, redeploy and test site + admin, then **disable the legacy JWT keys** in Supabase.
+- [x] **Supabase keys rotated** (5 Dec 2026, prompt 038): site moved to the new keys (`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` = `kofcwebsite_server`, Vercel type Secret); old env vars deleted; legacy JWT-based API keys disabled; legacy HS256 JWT secret revoked (signing keys are ECC P-256). The exposed key no longer works.
+- [ ] **CheckingBudget** (separate project, not leaked): move to the new keys before Supabase retires legacy keys in early 2027.
 
 ## 16. Open questions
 

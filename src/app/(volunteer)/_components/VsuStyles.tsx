@@ -36,6 +36,22 @@ export default function VsuStyles() {
       .vsu-full { display: inline-flex; align-items: center; justify-content: center; min-height: 48px;
         border-radius: 10px; background: #F1F2F4; color: var(--color-muted); font-weight: 700; }
 
+      .vsu-days { display: flex; flex-direction: column; gap: 14px; }
+      .vsu-day-title { font-family: var(--font-sans); font-size: 19px; line-height: 1.25; font-weight: 700; color: var(--color-navy);
+        margin: 0 0 6px; padding-bottom: 3px; border-bottom: 2px solid var(--color-gold); }
+      .vsu-spots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+      .vsu-spot { background: #fff; border: 1px solid var(--color-border); border-radius: 12px;
+        padding: 10px 14px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 4px; }
+      .vsu-spot-name { font-family: var(--font-sans); font-size: 18px; line-height: 1.3; font-weight: 700;
+        color: var(--color-navy); margin: 0; overflow-wrap: anywhere; }
+      .vsu-spot-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .vsu-spot-meta { margin: 0; flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; column-gap: 12px; row-gap: 0; }
+      .vsu-spot-time { font-weight: 600; color: var(--color-ink-soft); white-space: nowrap; }
+      .vsu-spot-time-main { font-weight: 700; color: var(--color-navy); }
+      .vsu-spot-count { font-weight: 700; color: var(--color-ink); white-space: nowrap; }
+      .vsu-spot-full { color: var(--color-muted); }
+      .vsu-btn.vsu-spot-join { width: auto; flex: none; min-height: 44px; min-width: 84px; padding: 0 18px; }
+
       .vsu-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 52px;
         padding: 0 22px; border-radius: 10px; font-size: 18px; font-weight: 700; cursor: pointer;
         border: 2px solid transparent; width: 100%; }

@@ -34,6 +34,21 @@ export function formatEventWhen(startsAt: string, endsAt: string | null): string
   return `${date}, ${t1} – ${endDate}, ${t2}`
 }
 
+// Public list grouping: heading "Friday, June 26" and time-only "5:30–6:00 PM" / "6:00 PM".
+export function formatSpotDateHeading(startsAt: string): string {
+  return fmt(startsAt, { weekday: 'long', month: 'long', day: 'numeric' })
+}
+
+// Day key (yyyy-mm-dd, America/New_York) used to detect when the date changes.
+export function spotDayKey(startsAt: string): string {
+  return fmt(startsAt, { year: 'numeric', month: '2-digit', day: '2-digit' })
+}
+
+export function formatSpotTime(startsAt: string, endsAt: string | null): string {
+  if (endsAt && sameLocalDay(startsAt, endsAt)) return timeRange(startsAt, endsAt)
+  return fmt(startsAt, { hour: 'numeric', minute: '2-digit' })
+}
+
 // Spot: "Fri, Jan 15 · 7:30–9:00 AM" / "Fri, Jan 15 · 7:30 AM"
 export function formatSpotWhen(startsAt: string | null, endsAt: string | null): string | null {
   if (!startsAt) return null

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import type { PublicSignup, PublicSignupSpot } from '@/lib/supabase/types'
 import { sortSpots } from '@/lib/signups/spotOrder'
 import { filledLabel, peopleLabel } from '@/lib/signups/counts'
-import { formatEventWhen, formatSpotWhen } from '@/lib/signups/format'
+import { formatEventWhen, formatSpotWhen, formatSpotDateHeading, formatSpotTime, spotDayKey } from '@/lib/signups/format'
 import { isFullPhone } from '@/lib/utils/phone'
 import { joinSignup, type JoinResult } from '../actions'
 import TextField from '../../../_components/TextField'
@@ -20,6 +20,9 @@ type Group = {
   spotId: string | null
   title: string | null      // spot name
   when: string | null       // "Fri, Jan 15 · 7:30–9:00 AM"
+  dayKey: string | null     // date-group key (list only)
+  dayHeading: string | null // "Friday, June 26"
+  time: string | null       // "5:30–6:00 PM"
   capacity: number | null
   filled: number
   names: string[]
@@ -50,14 +53,30 @@ const EMPTY_FORM: FormState = { name: '', email: '', phone: '', places: 1, other
 function groupsFrom(data: PublicSignup): Group[] {
   if (data.whole_event) {
     return [{
-      key: 'event', spotId: null, title: null, when: null,
+      key: 'event', spotId: null, title: null, when: null, dayKey: null, dayHeading: null, time: null,
       capacity: data.whole_event.capacity, filled: data.whole_event.filled, names: data.whole_event.names,
     }]
   }
   return sortSpots(data.spots).map((s: PublicSignupSpot) => ({
     key: s.id, spotId: s.id, title: s.name, when: formatSpotWhen(s.starts_at, s.ends_at),
+    dayKey: s.starts_at ? spotDayKey(s.starts_at) : null,
+    dayHeading: s.starts_at ? formatSpotDateHeading(s.starts_at) : null,
+    time: s.starts_at ? formatSpotTime(s.starts_at, s.ends_at) : null,
     capacity: s.capacity, filled: s.filled, names: s.names,
   }))
+}
+
+// Consecutive spots on the same date share a heading; undated spots (sorted
+// last) form a final group with no heading.
+type DayGroup = { key: string; heading: string | null; items: Group[] }
+function dayGroups(groups: Group[]): DayGroup[] {
+  const out: DayGroup[] = []
+  for (const g of groups) {
+    const last = out[out.length - 1]
+    if (last && last.key === (g.dayKey ?? 'undated')) last.items.push(g)
+    else out.push({ key: g.dayKey ?? 'undated', heading: g.dayHeading, items: [g] })
+  }
+  return out
 }
 
 function placesLeft(g: Group): number | null {
@@ -496,36 +515,71 @@ export default function VolunteerSignup({ data, prefill: prefillProp = null }: {
         <div className="vsu-closed" role="status">Sign-ups for this event are closed.</div>
       )}
 
-      <ul className="vsu-groups">
-        {groups.map((g) => {
-          const remaining = placesLeft(g)
-          const full = remaining === 0
-          return (
-            <li key={g.key} className="vsu-card">
-              <div className="vsu-card-head">
-                {g.title && <h2 className="vsu-card-title">{g.title}</h2>}
-                {!g.title && !g.when && <h2 className="vsu-card-title">Volunteers</h2>}
-                {g.when && <p className={g.title ? 'vsu-card-when' : 'vsu-card-title'}>{g.when}</p>}
-              </div>
-              <p className="vsu-count">{filledLabel(g.filled, g.capacity)}</p>
-              {g.names.length > 0 && (
-                <ul className="vsu-names">
-                  {g.names.map((n, i) => <li key={`${n}-${i}`}>{n}</li>)}
-                </ul>
-              )}
-              {isOpen && (
-                full ? (
-                  <span className="vsu-full">Full</span>
-                ) : (
-                  <button type="button" className="vsu-btn vsu-btn-primary" onClick={() => openForm(g)}>
-                    Join
-                  </button>
-                )
-              )}
-            </li>
-          )
-        })}
-      </ul>
+      {wholeEvent ? (
+        <ul className="vsu-groups">
+          {groups.map((g) => {
+            const full = placesLeft(g) === 0
+            return (
+              <li key={g.key} className="vsu-card">
+                <div className="vsu-card-head">
+                  <h2 className="vsu-card-title">Volunteers</h2>
+                </div>
+                <p className="vsu-count">{filledLabel(g.filled, g.capacity)}</p>
+                {g.names.length > 0 && (
+                  <ul className="vsu-names">
+                    {g.names.map((n, i) => <li key={`${n}-${i}`}>{n}</li>)}
+                  </ul>
+                )}
+                {isOpen && (
+                  full ? (
+                    <span className="vsu-full">Full</span>
+                  ) : (
+                    <button type="button" className="vsu-btn vsu-btn-primary" onClick={() => openForm(g)}>
+                      Join
+                    </button>
+                  )
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <div className="vsu-days">
+          {dayGroups(groups).map((day) => (
+            <section key={day.key} className="vsu-day" aria-label={day.heading ?? undefined}>
+              {day.heading && <h2 className="vsu-day-title">{day.heading}</h2>}
+              <ul className="vsu-spots">
+                {day.items.map((g) => {
+                  const full = placesLeft(g) === 0
+                  const count = full ? 'Full' : filledLabel(g.filled, g.capacity)
+                  return (
+                    <li key={g.key} className="vsu-spot">
+                      {g.title && <h3 className="vsu-spot-name">{g.title}</h3>}
+                      {!g.title && !g.time && <h3 className="vsu-spot-name">Volunteers</h3>}
+                      <div className="vsu-spot-row">
+                        <p className="vsu-spot-meta">
+                          {g.time && <span className={g.title ? 'vsu-spot-time' : 'vsu-spot-time vsu-spot-time-main'}>{g.time}</span>}
+                          <span className={full ? 'vsu-spot-count vsu-spot-full' : 'vsu-spot-count'}>{count}</span>
+                        </p>
+                        {isOpen && !full && (
+                          <button type="button" className="vsu-btn vsu-btn-primary vsu-spot-join" onClick={() => openForm(g)}>
+                            Join
+                          </button>
+                        )}
+                      </div>
+                      {g.names.length > 0 && (
+                        <ul className="vsu-names">
+                          {g.names.map((n, i) => <li key={`${n}-${i}`}>{n}</li>)}
+                        </ul>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
       <p className="vsu-already">
         <button type="button" className="vsu-link" onClick={() => { backToList(); setView({ kind: 'lost' }) }}>
           Already signed up? Change or cancel
