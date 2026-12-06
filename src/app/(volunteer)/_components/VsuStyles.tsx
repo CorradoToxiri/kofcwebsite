@@ -36,7 +36,7 @@ export default function VsuStyles() {
       .vsu-full { display: inline-flex; align-items: center; justify-content: center; min-height: 48px;
         border-radius: 10px; background: #F1F2F4; color: var(--color-muted); font-weight: 700; }
 
-      .vsu-days { display: flex; flex-direction: column; gap: 14px; }
+      .vsu-days { display: flex; flex-direction: column; gap: 20px; }
       .vsu-day-title { font-family: var(--font-sans); font-size: 19px; line-height: 1.25; font-weight: 700; color: var(--color-navy);
         margin: 0 0 6px; padding-bottom: 3px; border-bottom: 2px solid var(--color-gold); }
       .vsu-spots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

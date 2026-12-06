@@ -546,7 +546,7 @@ export default function VolunteerSignup({ data, prefill: prefillProp = null }: {
       ) : (
         <div className="vsu-days">
           {dayGroups(groups).map((day) => (
-            <section key={day.key} className="vsu-day" aria-label={day.heading ?? undefined}>
+            <div key={day.key} className="vsu-day" role="group" aria-label={day.heading ?? undefined}>
               {day.heading && <h2 className="vsu-day-title">{day.heading}</h2>}
               <ul className="vsu-spots">
                 {day.items.map((g) => {
@@ -576,7 +576,7 @@ export default function VolunteerSignup({ data, prefill: prefillProp = null }: {
                   )
                 })}
               </ul>
-            </section>
+            </div>
           ))}
         </div>
       )}
