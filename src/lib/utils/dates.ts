@@ -130,3 +130,37 @@ export function isoToLocalDateTimeInput(iso: string, timeZone: string = TZ): str
   const get = (type: string) => parts.find((p) => p.type === type)!.value
   return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`
 }
+
+// ── Calendar days in `TZ` (automatic reminders, 042) ───────────────────────
+
+// "YYYY-MM-DD": the calendar day of an instant in `timeZone`.
+export function zonedDate(iso: string | Date, timeZone: string = TZ): string {
+  return isoToLocalDateTimeInput(typeof iso === 'string' ? iso : iso.toISOString(), timeZone).slice(0, 10)
+}
+
+// Adds whole days to a "YYYY-MM-DD" date (plain calendar arithmetic).
+export function addDays(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10)
+}
+
+// Is "YYYY-MM-DD" a real calendar date?
+export function isValidYmd(ymd: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(ymd) && addDays(ymd, 0) === ymd
+}
+
+// UTC bounds [start, end) of a calendar day in `timeZone` (DST-safe).
+export function zonedDayRange(ymd: string, timeZone: string = TZ): { start: string; end: string } {
+  return {
+    start: localDateTimeToISO(`${ymd}T00:00`, timeZone),
+    end: localDateTimeToISO(`${addDays(ymd, 1)}T00:00`, timeZone),
+  }
+}
+
+// "Saturday, February 28" for a "YYYY-MM-DD" date.
+export function longWeekdayDate(ymd: string): string {
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('en-US', {
+    weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC',
+  })
+}

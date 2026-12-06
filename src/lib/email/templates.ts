@@ -530,7 +530,9 @@ ${rows.map((r) => `<tr>${[v(r.name), String(r.places), v(r.otherNames), v(r.emai
 </table>`
 }
 
-export function reportEmail(r: ReportInput): RenderedEmail {
+// intro: an optional first line, e.g. the automatic run's "Sent
+// automatically — spots coming up tomorrow, Saturday, February 28." (042)
+export function reportEmail(r: ReportInput, intro?: string | null): RenderedEmail {
   const when = formatEventWhen(r.event.starts_at, r.event.ends_at)
   const where = [r.event.location_name, r.event.location_address].filter(Boolean) as string[]
   const subject = `Volunteer report: ${r.event.title} — ${when.split(' · ')[0]}`
@@ -539,6 +541,7 @@ export function reportEmail(r: ReportInput): RenderedEmail {
     heading: 'Volunteer report',
     footer: ALERT_FOOTER,
     body: [
+      intro ? p(esc(intro)) : '',
       card(`<strong style="font-size:17px;color:${NAVY};">${esc(r.event.title)}</strong><br>${esc(when)}${where.length ? `<br><span style="color:${MUTED};">${where.map(esc).join('<br>')}</span>` : ''}`),
       p(`<strong>${esc(r.total)}</strong>`),
       ...r.groups.map((g) =>
@@ -552,6 +555,7 @@ export function reportEmail(r: ReportInput): RenderedEmail {
   const plain = [
     'Volunteer report',
     '',
+    ...(intro ? [intro, ''] : []),
     r.event.title,
     when,
     ...where,

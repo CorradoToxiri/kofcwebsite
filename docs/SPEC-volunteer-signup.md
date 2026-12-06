@@ -1,6 +1,6 @@
 # kofcwebsite — Volunteer Sign-up System: Spec
 
-**Status:** v1.16 — 5 Dec 2026. Build steps 1–4 complete; security follow-up done. Source of truth for all build prompts (031+).
+**Status:** v1.19 — 6 Dec 2026. Build steps 1–5 complete (incl. imports and 041 date groups); step 6 automatic reminders specified (042); security follow-up done for the site. Source of truth for all build prompts (031+).
 **Goal:** Replace SignUp.com for council volunteer events with a built-in, mobile-first sign-up system on kofc6033.org.
 **Principle:** A subset of SignUp.com, not a clone. Simplest possible flow for volunteers (many are older and on phones); admin work stays in the existing admin portal.
 
@@ -68,6 +68,7 @@ Very easy, uncluttered on a phone; reached from an SMS link or the calendar's "S
 - **Own simplified layout:** slim top bar (council logo + name) with a **Close** button (tries to close the tab; if the browser refuses — e.g. opened from a text — goes to the site calendar), the sign-up content, one-line footer with the council email. No site header/nav/footer.
 
 - Header: the event's own details — title, date/time, place, event description — then the volunteer instructions (if any).
+- Spots grouped under **date headers** ("Saturday, February 28"; shown even for a single date; spots without a date go under no header), in `spotOrder.ts` order. Compact card: spot name, then time only + count with the **Join** button on the right (041). Emails, manage page and admin screens keep date + time per spot.
 - Spots listed with "N of M filled" and the **full names** of volunteers (organizers need to see who joined at a glance; many similar names). Full spots show **"Full"** and can't be selected. No waitlist.
 - Join flow: pick spot (if any) → **name (required)**, **email** and **mobile phone** (optional or required per sign-up; labels show "(optional)"/"(required)", required fields get a red asterisk),  **number of places 1–4** (default 1), **other names (optional, shown when places > 1)**, **note or question for the organizers (optional, private)** → save → confirmation screen.
 - Minimum path for older volunteers (only when the sign-up sets contact details to optional): tap Join, type name, save.
@@ -112,12 +113,22 @@ Email types:
 |---|---|---|
 | Confirmation (+ edit link) | Volunteer signs up | Volunteer |
 | Edit link re-send | "Lost your link?" | Volunteer |
-| Reminder | Admin "Send reminder" button (scheduler later) | All registered volunteers with email |
+| Reminder | Admin "Send reminder" button | All registered volunteers with email |
+| Automatic reminder | Daily cron, the morning before a spot (see below) | Volunteers with email booked on tomorrow's spots |
+| Automatic report | Same run, whenever the sign-up has a spot tomorrow (even with nobody signed up) | Ticked coordinators |
 | Report (HTML + CSV) | Admin "Send report" | Ticked coordinators |
 | Cancellation alert | Volunteer cancels, reduces places, or switches spot (via edit link) | Ticked coordinators |
 | Volunteer note alert ("You have a message from …") | Volunteer signs up with a note, or adds/changes the note via edit link | Ticked coordinators |
 | Event cancelled | Admin deletes an event with registrations and keeps "Email the volunteers" ticked (optional admin message) — sent before deletion | Each volunteer with an email on file (one email per person, all their spots) |
 | Event rescheduled | Admin changes the event's date or time with registrations and keeps "Email the volunteers" ticked (optional message) — sent after spots move | Each volunteer with an email on file (their spots with new date/times + manage link) |
+
+### Automatic reminders (042)
+- **Vercel Cron**, daily `30 12 * * *` UTC (7:30 AM EST / 8:30 AM EDT; Hobby plan fires within the hour), calls `/api/cron/reminders`, protected by `CRON_SECRET` (Vercel env, type Secret).
+- Per sign-up with **"Send automatic reminders"** on (`signups.auto_reminder`, default on, copied with the sign-up) and at least one spot **tomorrow** (Eastern calendar day; undated spot or no-spot sign-up = event date):
+  - volunteers with an email booked on tomorrow's spots get the existing reminder email (all their spots), message box: "One of your sign-ups for this event is coming up tomorrow." **Skipped** if a manual reminder was sent for this sign-up yesterday or today (Eastern) — lets the admin replace it with an earlier manual one;
+  - ticked coordinators get the existing report (HTML + CSV) with an intro line "Sent automatically — spots coming up tomorrow, {date}", even if nobody is signed up and even if the volunteer reminders were skipped.
+- Late sign-ups (after that morning's run) get no reminder. No retry or daily-limit handling (Resend alerts cover quota).
+- One run row per sign-up per day (`signup_auto_runs`) claimed before sending → no duplicates. The automatic run never writes `reminder_sent_at` (= last manual reminder); it does update `report_sent_at`.
 
 ## 8. Coordinators
 
@@ -162,7 +173,7 @@ Not for new sign-ups (without a note) or admin edits. Content: what changed + up
 - Matching: by email if given (one person per email); else by phone **only when the name also matches** (normalized); else a new record (duplicates accepted for name-only sign-ups).
 - Latest details win in the directory (new phone/name updates the record).
 - **Each registration stores its own `full_name`** as typed at sign-up. Everything that shows who signed up (public list, duplicate-name check, admin list, reports) uses the registration's name, so later directory updates never rename earlier sign-ups.
-- Seeded once from SignUp.com participant exports via a one-time SQL import (merge by email). No permanent import button.
+- Seeded once (prompt 035) from the reconciled council master contact list via a one-time SQL import (merge by email). No permanent import button.
 
 ## 12. Security
 
@@ -173,7 +184,7 @@ Not for new sign-ups (without a note) or admin edits. Content: what changed + up
 
 ## 13. Out of scope (v1)
 
-Waitlist · SMS · volunteer accounts · CAPTCHA · reusable spot templates · permanent CSV import · check-in · automatic reminders (next phase, reuses Send reminder).
+Waitlist · SMS · volunteer accounts · CAPTCHA · reusable spot templates · permanent CSV import · check-in.
 
 ## 14. Build plan (one Claude Code prompt each)
 
@@ -182,15 +193,20 @@ Waitlist · SMS · volunteer accounts · CAPTCHA · reusable spot templates · p
 2. **Public sign-up page** (032 + 032b + 032c, Sonnet) — done. atomic capacity function, mobile flow, deadline checks, honeypot + rate limit, duplicate-email check; calendar "Sign up" button routes by mode.
 3. **Email + self-service** (033 + 033b, Opus) — done. Resend mail module, confirmation email, edit link, lost-link form, edit/cancel page, cancellation + note alerts.
 4. **Admin volunteer tools** (034 + 034b, Sonnet) — done (incl. Volunteers, Sign-ups, Coordinators screens, Hidden flags, dashboard cards, tab-by-link). registrations list, add/edit/remove with directory search, Send reminder, Send report dialog (coordinator management, CSV).
-5. **One-time import** (035, SQL prepared in chat, no Claude Code) — from SignUp.com exports (any time after 1).
-6. *(Later)* Scheduled reminders.
+5. **One-time imports** — done 5 Dec 2026, all idempotent SQL run in the SQL Editor ("Run without RLS" is fine: temp tables).
+   - **035** volunteers: 78 from the reconciled council master contact list (Office 365 + ClickSend + council roster), matched by email.
+   - **039** coordinators: the 13 council officers (name = nickname/first + last + suffix), matched by email; none ticked on any sign-up.
+   - **040** past sign-up structure (spots only, no registrations/volunteers/coordinators) from SignUp.com exports, as templates for "Copy sign-up from…": Presentation Pasta Night 2026 (17 spots: ticket sales "Ticket Sales - 5:00pm Mass" etc. on the three weekends before, new Mass schedule Sat 5pm, Sun 8/10/12/6:30, 1 h, 3 each; setup/servers 20; clean-up 10), Intellectual Disabilities Drive — Stop & Shop and — Uncle G's (10 each: "8:00am Shift" … "4:00pm Shift", 2 each), Knight's Summer BBQ (12: setup, headcount 50, items to bring). Events switched to Built-in, SignUp.com link cleared.
+   - **041** public page date groups + compact cards (incl. fix: date groups inherited the site-wide `section` padding).
+   - Remaining on SignUp.com: the 12/16/2026 dinner only (stays there; export its sign-ups after the event, then close the account). Other SignUp.com events already exported.
+6. **Automatic reminders** (042, Opus) — daily Vercel Cron; see §7 "Automatic reminders".
 
 ## 15. Prerequisites (owner: Corrado)
 
 - Before slice 1: current `events` table schema if changed.
 - ~~Before slice 3: Office 365 / Entra setup~~ — replaced by Resend (done 4 Dec 2026).
 - ~~Switch Supabase auth SMTP to Resend~~ — done 4 Dec 2026 (sender noreply@mail.kofc6033.org via smtp.resend.com).
-- For slice 5: SignUp.com participant CSV exports.
+- ~~For slice 5: SignUp.com participant CSV exports~~ — used for 040 (structure only).
 
 **Admin accounts (decided 4 Dec 2026, prompt 036):** no invite links. To add an admin: create the user in Supabase (Authentication → Users), give them the admin role, then they go to www.kofc6033.org/admin → "Email me a login code instead" → in the admin, "Change password" to set their own. Password reset ("Forgot password?") works via /auth/callback → /admin/set-password; open the email link in the same browser that requested it.
 

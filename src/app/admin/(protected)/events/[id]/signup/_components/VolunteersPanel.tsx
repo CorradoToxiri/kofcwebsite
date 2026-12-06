@@ -69,6 +69,8 @@ export default function VolunteersPanel(props: {
   totalLabel: string
   reminderSentAt: string | null
   reportSentAt: string | null
+  autoReminder: boolean
+  autoRun: string | null           // last automatic run, already worded (042)
   coordinators: Coordinator[]
   tickedIds: string[]
   emailLog: EmailLogRow[]
@@ -133,6 +135,11 @@ export default function VolunteersPanel(props: {
             <button type="button" className="btn btn-secondary" onClick={() => setDialog({ kind: 'report' })}>Send report</button>
             <span className="vlp-last">Last sent: {props.reportSentAt ?? 'never'}</span>
           </div>
+          <p className="vlp-last vlp-auto">
+            {props.autoRun
+              ? <>Last automatic run: {props.autoRun}{props.autoReminder ? '' : ' · automatic reminders are now off'}</>
+              : props.autoReminder ? 'Automatic reminders on — no automatic run yet' : 'Automatic reminders off'}
+          </p>
         </div>
       </div>
 
@@ -247,6 +254,7 @@ export default function VolunteersPanel(props: {
         .vlp-sends { display: flex; gap: 22px; flex-wrap: wrap; }
         .vlp-send { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; }
         .vlp-last { font-size: 12.5px; color: var(--color-muted); }
+        .vlp-auto { flex-basis: 100%; margin: 0; }
         .vlp-banner { border-radius: 8px; padding: 12px 16px; font-size: 14px; }
         .vlp-banner-ok { background: #E4F5E9; border: 1px solid #B9E3C6; color: #1F7A3D; }
         .vlp-banner-error { background: #FDECEC; border: 1px solid #F3B9BE; color: #8A1420; }

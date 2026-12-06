@@ -144,14 +144,19 @@ export type ReportResult =
   | { ok: false; error: string }
 
 // One email per recipient (each sees only their own address); Reply-To is
-// the council address (send.ts default). Records report_sent_at.
-export async function sendSignupReport(signupId: string, actionId: string): Promise<ReportResult> {
+// the council address (send.ts default). Records report_sent_at (also for
+// the automatic run, which passes an intro line).
+export async function sendSignupReport(
+  signupId: string,
+  actionId: string,
+  opts: { intro?: string | null } = {},
+): Promise<ReportResult> {
   const report = await buildReport(signupId)
   if (!report) return { ok: false, error: 'This sign-up no longer exists.' }
   const recipients = await tickedCoordinators(signupId)
   if (recipients.length === 0) return { ok: false, error: 'Tick at least one recipient.' }
 
-  const email = reportEmail(report.input)
+  const email = reportEmail(report.input, opts.intro)
   const sent: string[] = []
   const failed: string[] = []
   for (const c of recipients) {

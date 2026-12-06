@@ -76,10 +76,12 @@ export async function sendEventNotices(opts: {
   eventId: string
   message: string | null
   actionId: string           // unique per admin action: the idempotency keys' base
+  volunteerIds?: ReadonlySet<string>  // only these people (automatic reminders, 042)
 }): Promise<NoticeResult> {
   const a = await getAudience(opts.eventId)
   if (!a) return { sent: 0, failed: [] }
-  const queue = a.people.filter((p): p is Person & { email: string } => Boolean(p.email))
+  const queue = a.people.filter((p): p is Person & { email: string } =>
+    Boolean(p.email) && (!opts.volunteerIds || opts.volunteerIds.has(p.volunteerId)))
   const message = opts.message?.trim() || null
   const service = createSupabaseServiceClient()
   let sent = 0
@@ -137,12 +139,14 @@ export async function sendEventNotices(opts: {
   return { sent, failed }
 }
 
-// "Send reminder" (spec §9). One reusable entry point, so a future scheduler
-// can call it too: one email per person with an email on file, listing all
-// their spots, then records reminder_sent_at.
+// "Send reminder" (spec §9) and the automatic reminders (042): one email per
+// person with an email on file, listing all their spots.
+//   - volunteerIds: only these people (default everyone signed up);
+//   - recordSentAt: write reminder_sent_at (default true). The automatic run
+//     passes false: reminder_sent_at means "last MANUAL reminder".
 export async function sendSignupReminders(
   signupId: string,
-  opts: { message?: string | null; actionId: string },
+  opts: { message?: string | null; actionId: string; volunteerIds?: ReadonlySet<string>; recordSentAt?: boolean },
 ): Promise<NoticeResult & { ok: boolean }> {
   const service = createSupabaseServiceClient()
   const { data, error } = await service.from('signups').select('event_id').eq('id', signupId).maybeSingle()
@@ -152,8 +156,9 @@ export async function sendSignupReminders(
     eventId: data.event_id as string,
     message: opts.message ?? null,
     actionId: opts.actionId,
+    volunteerIds: opts.volunteerIds,
   })
-  if (r.sent > 0) {
+  if (r.sent > 0 && opts.recordSentAt !== false) {
     const u = await service.from('signups').update({ reminder_sent_at: new Date().toISOString() }).eq('id', signupId)
     if (u.error) console.error('reminder_sent_at update failed', u.error.message)
   }

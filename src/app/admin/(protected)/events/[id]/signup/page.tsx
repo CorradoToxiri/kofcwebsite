@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { headers } from 'next/headers'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
-import type { Coordinator, Event, Signup, SignupSpot } from '@/lib/supabase/types'
+import type { Coordinator, Event, Signup, SignupAutoRun, SignupSpot } from '@/lib/supabase/types'
 import { sortSpots } from '@/lib/signups/spotOrder'
 import { countPlaces } from '@/lib/signups/counts'
 import { TZ } from '@/lib/utils/dates'
@@ -102,7 +102,7 @@ export default async function EventSignupPage({
   }
   const signup = signupData as Signup
 
-  const [spotsRes, regsRes, coordsRes, ticksRes, sourcesRes, logRes] = await Promise.all([
+  const [spotsRes, regsRes, coordsRes, ticksRes, sourcesRes, logRes, autoRes] = await Promise.all([
     supabase.from('signup_spots').select('*').eq('signup_id', signup.id)
       .order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
     supabase.from('signup_registrations')
@@ -111,11 +111,13 @@ export default async function EventSignupPage({
       .order('created_at', { ascending: true }),
     supabase.from('coordinators').select('*').eq('hidden', false).order('full_name', { ascending: true }),
     supabase.from('signup_coordinators').select('coordinator_id').eq('signup_id', signup.id),
-    supabase.from('events').select('id, title, starts_at, signups!inner(id, email_required, phone_required)')
+    supabase.from('events').select('id, title, starts_at, signups!inner(id, email_required, phone_required, auto_reminder)')
       .eq('signup_mode', 'internal').neq('id', id)
       .order('starts_at', { ascending: false }),
     supabase.from('email_log').select('id, created_at, type, recipient, status, error')
       .eq('signup_id', signup.id).order('created_at', { ascending: false }).limit(50),
+    supabase.from('signup_auto_runs').select('*').eq('signup_id', signup.id)
+      .order('created_at', { ascending: false }).limit(1).maybeSingle(),
   ])
 
   // Counts are PLACES, not registrations (spec §1).
@@ -163,15 +165,28 @@ export default async function EventSignupPage({
   const emailLog: EmailLogRow[] = ((logRes.data ?? []) as {
     id: string; created_at: string; type: string; recipient: string | null; status: EmailLogRow['status']; error: string | null
   }[]).map((e) => ({ id: e.id, when: shortDateTime(e.created_at), type: e.type, recipient: e.recipient, status: e.status, error: e.error }))
+  // "Dec 6, 2026, 8:31 AM — 3 reminders, report sent" (042).
+  const lastRun = autoRes.data as SignupAutoRun | null
+  const autoRunLabel = lastRun
+    ? `${shortDateTime(lastRun.created_at)} — ${[
+        lastRun.reminders_skipped_manual
+          ? 'skipped — manual reminder sent'
+          : `${lastRun.reminders_sent} reminder${lastRun.reminders_sent === 1 ? '' : 's'}`
+            + (lastRun.reminders_failed > 0 ? ` (${lastRun.reminders_failed} failed)` : ''),
+        lastRun.report_sent ? 'report sent' : 'no report',
+      ].join(', ')}`
+    : null
+  type SourceSignup = { email_required: boolean; phone_required: boolean; auto_reminder: boolean }
   type SourceRow = {
     id: string; title: string; starts_at: string
-    signups: { email_required: boolean; phone_required: boolean } | { email_required: boolean; phone_required: boolean }[]
+    signups: SourceSignup | SourceSignup[]
   }
   const copySources = ((sourcesRes.data ?? []) as SourceRow[]).map((row): CopySource => {
     const su = Array.isArray(row.signups) ? row.signups[0] : row.signups
     return {
       id: row.id, title: row.title, startsAt: row.starts_at,
       emailRequired: Boolean(su?.email_required), phoneRequired: Boolean(su?.phone_required),
+      autoReminder: su?.auto_reminder ?? true,
     }
   })
 
@@ -213,6 +228,8 @@ export default async function EventSignupPage({
           totalLabel={totalLabel}
           reminderSentAt={signup.reminder_sent_at ? shortDateTime(signup.reminder_sent_at) : null}
           reportSentAt={signup.report_sent_at ? shortDateTime(signup.report_sent_at) : null}
+          autoReminder={signup.auto_reminder}
+          autoRun={autoRunLabel}
           coordinators={coordinators}
           tickedIds={tickedIds}
           emailLog={emailLog}

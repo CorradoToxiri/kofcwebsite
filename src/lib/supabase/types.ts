@@ -54,10 +54,22 @@ export type Signup = {
   capacity: number | null          // overall limit when there are no spots; null = no limit
   email_required: boolean          // public form: email required (false = optional; default true for new sign-ups)
   phone_required: boolean          // public form: mobile phone required (false = optional; default true for new sign-ups)
-  reminder_sent_at: string | null
-  report_sent_at: string | null
+  auto_reminder: boolean           // daily cron sends reminders + report the morning before a spot (042; default true)
+  reminder_sent_at: string | null  // last MANUAL reminder (the automatic run never writes it)
+  report_sent_at: string | null    // last report, manual or automatic
   created_at: string
   updated_at: string
+}
+
+// One row per sign-up per day the automatic-reminder job handled it (042).
+export type SignupAutoRun = {
+  signup_id: string
+  run_date: string                 // "YYYY-MM-DD": the Eastern day whose spots were covered
+  reminders_sent: number
+  reminders_failed: number
+  reminders_skipped_manual: boolean
+  report_sent: boolean
+  created_at: string
 }
 
 export type SignupSpot = {

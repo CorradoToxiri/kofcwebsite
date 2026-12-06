@@ -10,7 +10,7 @@ import { filledLabel, peopleLabel } from '@/lib/signups/counts'
 import { sortSpots } from '@/lib/signups/spotOrder'
 
 export type SpotWithCount = SignupSpot & { placesCount: number }
-export type CopySource = { id: string; title: string; startsAt: string; emailRequired: boolean; phoneRequired: boolean }
+export type CopySource = { id: string; title: string; startsAt: string; emailRequired: boolean; phoneRequired: boolean; autoReminder: boolean }
 
 type Props = {
   eventId: string
@@ -108,6 +108,7 @@ export default function SignupEditor(props: Props) {
   const [instructions, setInstructions] = useState(props.signup.instructions ?? '')
   const [emailRequired, setEmailRequired] = useState(props.signup.email_required)
   const [phoneRequired, setPhoneRequired] = useState(props.signup.phone_required)
+  const [autoReminder, setAutoReminder] = useState(props.signup.auto_reminder)
   const [capacity, setCapacity] = useState(props.signup.capacity == null ? '' : String(props.signup.capacity))
   const [spots, setSpots] = useState<SpotRow[]>(() => props.spots.map(rowFromSpot))
   const [coordinators, setCoordinators] = useState<Coordinator[]>(props.coordinators)
@@ -245,6 +246,7 @@ export default function SignupEditor(props: Props) {
         capacity: overall === 'invalid' ? null : overall,
         email_required: emailRequired,
         phone_required: phoneRequired,
+        auto_reminder: autoReminder,
       })
       .eq('id', props.signup.id)
     if (sErr) return fail("Couldn't save the sign-up. Please try again.")
@@ -386,10 +388,14 @@ export default function SignupEditor(props: Props) {
       ...(savedReq.email !== source.emailRequired ? [`email becomes ${source.emailRequired ? 'required' : 'optional'}`] : []),
       ...(savedReq.phone !== source.phoneRequired ? [`mobile phone becomes ${source.phoneRequired ? 'required' : 'optional'}`] : []),
     ]
+    const autoChange = props.signup.auto_reminder !== source.autoReminder
+      ? ` Automatic reminders are turned ${source.autoReminder ? 'on' : 'off'}.`
+      : ''
     const what = (replaced.length > 0
       ? `This replaces this sign-up's ${listJoin(replaced)}.`
       : 'This replaces the instructions, spots, overall limit and coordinator ticks.') +
-      (reqChanges.length > 0 ? ` Contact details from volunteers change too: ${listJoin(reqChanges)}.` : '')
+      (reqChanges.length > 0 ? ` Contact details from volunteers change too: ${listJoin(reqChanges)}.` : '') +
+      autoChange
     const ok = window.confirm(
       `Replace this sign-up with a copy from “${source.title}” (${formatSourceDate(source.startsAt)})?\n\n` +
       `${what} Spot dates move to match this event's date. Volunteers are never copied. ` +
@@ -610,13 +616,25 @@ export default function SignupEditor(props: Props) {
         )}
       </section>
 
+      {/* 6. Automatic reminders (042) */}
+      <section className="sue-card">
+        <h2 className="sue-h">Reminders</h2>
+        <label className="sue-check">
+          <input type="checkbox" checked={autoReminder} onChange={(e) => setAutoReminder(e.target.checked)} disabled={busy} />
+          <span className="sue-coord-name">Send automatic reminders</span>
+        </label>
+        <p className="sue-help sue-help-after">
+          The morning before each spot, volunteers booked that day get a reminder and the coordinators get the report.
+        </p>
+      </section>
+
       <div className="sue-actions">
         <button type="button" className="btn btn-primary" onClick={handleSave} disabled={busy}>
           {saving ? 'Saving…' : 'Save'}
         </button>
       </div>
 
-      {/* 6. Copy from another event */}
+      {/* 7. Copy from another event */}
       <section className="sue-card sue-copy">
         <h2 className="sue-h">Copy sign-up from…</h2>
         {!canCopy ? (
@@ -733,6 +751,7 @@ function SignupEditorStyles() {
 
       .sue-coords { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
       .sue-check { display: inline-flex; align-items: baseline; gap: 10px; cursor: pointer; font-size: 14.5px; }
+      .sue-help-after { margin: 8px 0 0 26px; }
       .sue-coord-name { font-weight: 600; color: var(--color-ink); }
       .sue-addcoord { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
       .sue-addcoord-btns { display: flex; gap: 12px; align-items: center; }
